@@ -1,0 +1,149 @@
+replicaCount: 2
+
+image:
+  repository: artifactory.company.com/docker/demo-devops-app
+  pullPolicy: IfNotPresent
+  tag: ""  # override при деплое: --set image.tag=1.2.3
+
+imagePullSecrets:
+  - name: artifactory-registry-secret
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations:
+  # Vault Agent Injector — авто-инъекция секретов как файлов
+  vault.hashicorp.com/agent-inject: "true"
+  vault.hashicorp.com/role: "demo-devops-app"
+  vault.hashicorp.com/agent-inject-secret-app-secrets: "secret/data/demo-devops-app/config"
+  vault.hashicorp.com/agent-inject-template-app-secrets: |
+    {{- with secret "secret/data/demo-devops-app/config" -}}
+    DB_PASSWORD={{ .Data.data.db_password }}
+    API_KEY={{ .Data.data.api_key }}
+    {{- end }}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 2000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+  hosts:
+    - host: demo-app.company.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: demo-app-tls
+      hosts:
+        - demo-app.company.com
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# Spring Boot Actuator пробы
+livenessProbe:
+  httpGet:
+    path: /actuator/health/liveness
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 15
+  failureThreshold: 3
+  timeoutSeconds: 5
+
+readinessProbe:
+  httpGet:
+    path: /actuator/health/readiness
+    port: http
+  initialDelaySeconds: 20
+  periodSeconds: 10
+  failureThreshold: 3
+  timeoutSeconds: 5
+
+startupProbe:
+  httpGet:
+    path: /actuator/health/liveness
+    port: http
+  failureThreshold: 30   # даём до 5 минут на старт (30 * 10s)
+  periodSeconds: 10
+
+env:
+  - name: APP_ENV
+    value: "production"
+  - name: APP_VERSION
+    value: ""  # проставляется в пайплайне через --set
+  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: "http://otel-collector.monitoring.svc.cluster.local:4317"
+  - name: OTEL_SERVICE_NAME
+    value: "demo-devops-app"
+  - name: OTEL_TRACES_SAMPLER
+    value: "parentbased_traceidratio"
+  - name: OTEL_TRACES_SAMPLER_ARG
+    value: "0.1"
+  - name: JAVA_OPTS
+    value: "-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+
+# tmpfs для readOnlyRootFilesystem — Spring Boot нужен tmp
+tmpDirs:
+  - mountPath: /tmp
+  - mountPath: /app/logs
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - demo-devops-app
+          topologyKey: kubernetes.io/hostname
+
+# PodDisruptionBudget — минимум 1 под всегда доступен при обновлении нод
+pdb:
+  enabled: true
+  minAvailable: 1
+
+# External Secrets — подтягивает секреты из Vault через ESO
+externalSecrets:
+  enabled: true
+  secretName: demo-devops-app-secrets

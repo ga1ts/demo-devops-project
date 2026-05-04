@@ -1,0 +1,41 @@
+replicaCount: 3
+
+image:
+  # CI пайплайн обновляет этот тег при каждом деплое
+  tag: "a1b2c3d4"
+
+env:
+  - name: APP_ENV
+    value: "production"
+  - name: APP_VERSION
+    value: "1.0.0"
+  - name: OTEL_TRACES_SAMPLER_ARG
+    value: "0.1"   # 10% трейсов в prod (экономия ресурсов)
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    cpu: 2000m
+    memory: 2Gi
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 20
+
+ingress:
+  hosts:
+    - host: demo-app.company.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: demo-app-prod-tls
+      hosts:
+        - demo-app.company.com
+
+pdb:
+  enabled: true
+  minAvailable: 2

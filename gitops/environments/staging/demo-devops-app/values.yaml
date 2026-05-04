@@ -1,0 +1,40 @@
+replicaCount: 2
+
+image:
+  tag: "latest"
+
+env:
+  - name: APP_ENV
+    value: "staging"
+  - name: APP_VERSION
+    value: "staging"
+  - name: OTEL_TRACES_SAMPLER_ARG
+    value: "0.5"   # 50% трейсов в staging
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+
+ingress:
+  hosts:
+    - host: demo-app.staging.company.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: demo-app-staging-tls
+      hosts:
+        - demo-app.staging.company.com
+
+pdb:
+  enabled: true
+  minAvailable: 1

@@ -1,0 +1,88 @@
+# Grafana Tempo — single-binary mode (for demo; use distributed mode in prod)
+# helm upgrade --install tempo grafana/tempo -f monitoring/tempo/values.yaml -n monitoring
+
+tempo:
+  repository: grafana/tempo
+  tag: 2.4.1
+  pullPolicy: IfNotPresent
+
+  # Storage backend: s3 / gcs / azure / local
+  storage:
+    trace:
+      backend: local
+      local:
+        path: /var/tempo/traces
+      wal:
+        path: /var/tempo/wal
+
+  retention: 72h  # keep traces 3 days (increase for prod)
+
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+  metricsGenerator:
+    enabled: true
+    remoteWriteUrl: http://mimir.monitoring.svc.cluster.local:9009/api/v1/push
+    # Generates span metrics (RED) and service graph metrics from traces
+    processors:
+      - service-graphs
+      - span-metrics
+
+  querier:
+    frontend_worker:
+      frontend_address: tempo:9095
+
+tempoQuery:
+  enabled: true
+  repository: grafana/tempo-query
+  tag: 2.4.1
+
+persistence:
+  enabled: true
+  storageClassName: standard
+  size: 20Gi
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 2Gi
+
+serviceMonitor:
+  enabled: true
+  namespace: monitoring
+  interval: 30s
+
+# Grafana datasource config (apply to Grafana)
+grafanaDatasource:
+  enabled: true
+  datasource:
+    name: Tempo
+    type: tempo
+    url: http://tempo.monitoring.svc.cluster.local:3100
+    jsonData:
+      httpMethod: GET
+      tracesToLogs:
+        datasourceUid: loki
+        tags: [job, instance, pod, namespace]
+        mappedTags:
+          - key: service.name
+            value: app
+        filterByTraceID: true
+        filterBySpanID: true
+      tracesToMetrics:
+        datasourceUid: mimir
+        tags: [job, instance]
+      serviceMap:
+        datasourceUid: mimir
+      nodeGraph:
+        enabled: true
+      lokiSearch:
+        datasourceUid: loki

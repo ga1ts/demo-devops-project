@@ -1,0 +1,218 @@
+pipeline {
+    agent {
+        kubernetes {
+            yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  serviceAccountName: jenkins-agent
+  containers:
+    - name: maven
+      image: maven:3.9.6-eclipse-temurin-21
+      command: [cat]
+      tty: true
+      resources:
+        requests: { cpu: "500m", memory: "1Gi" }
+        limits:   { cpu: "2",    memory: "2Gi" }
+      volumeMounts:
+        - name: maven-cache
+          mountPath: /root/.m2
+    - name: docker
+      image: docker:24-dind
+      securityContext:
+        privileged: true
+      volumeMounts:
+        - name: docker-socket
+          mountPath: /var/run/docker.sock
+    - name: tools
+      image: alpine/k8s:1.29.2
+      command: [cat]
+      tty: true
+  volumes:
+    - name: maven-cache
+      persistentVolumeClaim:
+        claimName: maven-cache-pvc
+    - name: docker-socket
+      hostPath:
+        path: /var/run/docker.sock
+"""
+        }
+    }
+
+    environment {
+        APP_NAME        = "demo-devops-app"
+        ARTIFACTORY_URL = "artifactory.company.com"
+        DOCKER_REGISTRY = "${ARTIFACTORY_URL}/docker"
+        SONAR_URL       = "http://sonarqube.company.com"
+        GITOPS_REPO     = "git@github.com:company/gitops.git"
+        IMAGE_TAG       = "${env.GIT_COMMIT[0..7]}"
+        IMAGE_FULL      = "${DOCKER_REGISTRY}/${APP_NAME}:${IMAGE_TAG}"
+    }
+
+    options {
+        timeout(time: 30, unit: 'MINUTES')
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+                script {
+                    env.GIT_BRANCH_NAME = sh(script: 'git rev-parse --abbrev-ref HEAD', returnStdout: true).trim()
+                    env.GIT_COMMIT_MSG  = sh(script: 'git log -1 --pretty=%B', returnStdout: true).trim()
+                }
+            }
+        }
+
+        stage('Build & Unit Tests') {
+            steps {
+                container('maven') {
+                    dir('app') {
+                        sh 'mvn clean verify -B'
+                    }
+                }
+            }
+            post {
+                always {
+                    junit 'app/target/surefire-reports/*.xml'
+                    jacoco(
+                        execPattern: 'app/target/jacoco.exec',
+                        classPattern: 'app/target/classes',
+                        sourcePattern: 'app/src/main/java'
+                    )
+                }
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                container('maven') {
+                    withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                        dir('app') {
+                            sh """
+                                mvn sonar:sonar -B \
+                                  -Dsonar.host.url=${SONAR_URL} \
+                                  -Dsonar.login=${SONAR_TOKEN} \
+                                  -Dsonar.projectKey=${APP_NAME} \
+                                  -Dsonar.projectName="${APP_NAME}" \
+                                  -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+                            """
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Docker Build & Scan') {
+            steps {
+                container('docker') {
+                    dir('app') {
+                        sh "docker build -t ${IMAGE_FULL} ."
+                    }
+                    // Trivy — сканирование образа на CVE
+                    sh """
+                        docker run --rm \
+                          -v /var/run/docker.sock:/var/run/docker.sock \
+                          aquasec/trivy:latest image \
+                          --exit-code 1 \
+                          --severity HIGH,CRITICAL \
+                          --ignore-unfixed \
+                          ${IMAGE_FULL}
+                    """
+                }
+            }
+        }
+
+        stage('Push to Artifactory') {
+            when {
+                anyOf {
+                    branch 'main'
+                    branch 'develop'
+                    branch pattern: 'release/.*', comparator: 'REGEXP'
+                }
+            }
+            steps {
+                container('docker') {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'artifactory-creds',
+                        usernameVariable: 'ART_USER',
+                        passwordVariable: 'ART_PASS'
+                    )]) {
+                        sh "echo ${ART_PASS} | docker login ${ARTIFACTORY_URL} -u ${ART_USER} --password-stdin"
+                        sh "docker push ${IMAGE_FULL}"
+                        // Тегируем как latest только для main
+                        script {
+                            if (env.GIT_BRANCH_NAME == 'main') {
+                                sh "docker tag ${IMAGE_FULL} ${DOCKER_REGISTRY}/${APP_NAME}:latest"
+                                sh "docker push ${DOCKER_REGISTRY}/${APP_NAME}:latest"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Update GitOps Repo') {
+            when { branch 'main' }
+            steps {
+                container('tools') {
+                    withCredentials([sshUserPrivateKey(
+                        credentialsId: 'gitops-ssh-key',
+                        keyFileVariable: 'SSH_KEY'
+                    )]) {
+                        sh """
+                            mkdir -p ~/.ssh
+                            cp ${SSH_KEY} ~/.ssh/id_rsa
+                            chmod 600 ~/.ssh/id_rsa
+                            ssh-keyscan github.com >> ~/.ssh/known_hosts
+
+                            git clone ${GITOPS_REPO} gitops
+                            cd gitops
+
+                            # Обновляем тег образа в values для prod
+                            sed -i 's|tag:.*|tag: "${IMAGE_TAG}"|' \
+                              environments/prod/${APP_NAME}/values.yaml
+
+                            git config user.email "jenkins@company.com"
+                            git config user.name  "Jenkins CI"
+                            git add environments/prod/${APP_NAME}/values.yaml
+                            git commit -m "chore: bump ${APP_NAME} to ${IMAGE_TAG} [ci skip]"
+                            git push origin main
+                        """
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            slackSend(
+                channel: '#deployments',
+                color: 'good',
+                message: ":white_check_mark: *${APP_NAME}* `${IMAGE_TAG}` — build succeeded on `${env.GIT_BRANCH_NAME}`"
+            )
+        }
+        failure {
+            slackSend(
+                channel: '#deployments',
+                color: 'danger',
+                message: ":x: *${APP_NAME}* — build FAILED on `${env.GIT_BRANCH_NAME}` | <${env.BUILD_URL}|Open build>"
+            )
+        }
+        always {
+            cleanWs()
+        }
+    }
+}

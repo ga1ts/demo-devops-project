@@ -1,0 +1,101 @@
+# Grafana Mimir — single-binary mode (для демо; distributed mode для prod)
+# helm upgrade --install mimir grafana/mimir-distributed -f monitoring/mimir/values.yaml -n monitoring
+
+mimir:
+  structuredConfig:
+    common:
+      storage:
+        backend: filesystem
+        filesystem:
+          dir: /data/mimir
+
+    blocks_storage:
+      backend: filesystem
+      filesystem:
+        dir: /data/mimir/blocks
+      tsdb:
+        dir: /data/mimir/tsdb
+
+    compactor:
+      data_dir: /data/mimir/compactor
+
+    store_gateway:
+      sharding_enabled: false
+
+    ingester:
+      ring:
+        kvstore:
+          store: memberlist
+        replication_factor: 1  # set to 3 in prod
+
+    distributor:
+      ring:
+        kvstore:
+          store: memberlist
+
+    ruler:
+      alertmanager_url: http://alertmanager.monitoring.svc.cluster.local:9093
+      ring:
+        kvstore:
+          store: memberlist
+
+    ruler_storage:
+      backend: filesystem
+      filesystem:
+        dir: /data/mimir/rules
+
+    limits:
+      # Max series per tenant (increase for prod)
+      max_global_series_per_user: 1500000
+      # 90-day retention for metrics
+      compactor_blocks_retention_period: 2160h
+      ingestion_rate: 10000
+      ingestion_burst_size: 200000
+
+    multitenancy_enabled: false
+
+# Single binary deployment
+singleBinary:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 4Gi
+  persistentVolume:
+    enabled: true
+    size: 50Gi
+    storageClass: standard
+
+# Nginx gateway for /api/v1/push endpoint
+nginx:
+  enabled: true
+  replicas: 1
+
+# Service for remote_write
+service:
+  annotations: {}
+
+serviceMonitor:
+  enabled: true
+  namespace: monitoring
+  interval: 30s
+
+# Grafana datasource config
+grafanaDatasource:
+  enabled: true
+  datasource:
+    name: Mimir
+    type: prometheus
+    url: http://mimir-nginx.monitoring.svc.cluster.local:80/prometheus
+    jsonData:
+      httpMethod: GET
+      prometheusType: Mimir
+
+# Prometheus remote_write config (add to Prometheus values):
+# remoteWrite:
+#   - url: http://mimir-nginx.monitoring.svc.cluster.local:80/api/v1/push
+#     headers:
+#       X-Scope-OrgID: demo

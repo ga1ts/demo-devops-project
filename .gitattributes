@@ -1,0 +1,9 @@
+# Все текстовые файлы — LF
+* text=auto eol=lf
+
+# Shell-скрипты строго LF (иначе bash не запустит)
+*.sh text eol=lf
+
+# Windows-специфичные файлы — CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf

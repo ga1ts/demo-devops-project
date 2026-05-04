@@ -1,0 +1,100 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: demo-devops-app-alerts
+  namespace: monitoring
+  labels:
+    prometheus: kube-prometheus
+spec:
+  groups:
+    - name: demo-devops-app.availability
+      interval: 30s
+      rules:
+        # Алерт: приложение недоступно (нет подов)
+        - alert: DemoAppDown
+          expr: |
+            absent(up{job="demo-devops-app", environment="prod"} == 1)
+          for: 1m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "demo-devops-app недоступно в prod"
+            description: "Нет ни одного живого пода demo-devops-app в prod уже {{ $value }} минут"
+            runbook: "https://wiki.company.com/runbooks/demo-devops-app"
+
+        # Алерт: высокий error rate (5xx)
+        - alert: DemoAppHighErrorRate
+          expr: |
+            sum(rate(http_server_requests_seconds_count{
+              application="demo-devops-app",
+              status=~"5..",
+              environment="prod"
+            }[5m]))
+            /
+            sum(rate(http_server_requests_seconds_count{
+              application="demo-devops-app",
+              environment="prod"
+            }[5m])) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Высокий error rate у demo-devops-app"
+            description: "Error rate = {{ $value | humanizePercentage }} (порог 5%)"
+
+        # Алерт: P95 latency > 1s
+        - alert: DemoAppHighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum(rate(http_server_requests_seconds_bucket{
+                application="demo-devops-app",
+                environment="prod"
+              }[5m])) by (le)
+            ) > 1.0
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Высокая латентность demo-devops-app (P95)"
+            description: "P95 latency = {{ $value | humanizeDuration }} (порог 1s)"
+
+    - name: demo-devops-app.resources
+      rules:
+        # Алерт: JVM heap близок к лимиту
+        - alert: DemoAppHighHeapUsage
+          expr: |
+            jvm_memory_used_bytes{
+              application="demo-devops-app",
+              area="heap",
+              environment="prod"
+            }
+            /
+            jvm_memory_max_bytes{
+              application="demo-devops-app",
+              area="heap",
+              environment="prod"
+            } > 0.85
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Высокое использование JVM heap у demo-devops-app"
+            description: "Heap usage = {{ $value | humanizePercentage }} (порог 85%)"
+
+        # Алерт: поды постоянно рестартуют
+        - alert: DemoAppCrashLooping
+          expr: |
+            increase(kube_pod_container_status_restarts_total{
+              namespace=~"demo-.*",
+              container="demo-devops-app"
+            }[15m]) > 3
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Pod demo-devops-app в CrashLoop"
+            description: "Pod {{ $labels.pod }} перезапустился {{ $value }} раз за 15 минут"

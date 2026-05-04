@@ -1,0 +1,30 @@
+# ServiceMonitor — говорит Prometheus Operator какие поды скрейпить
+# Prometheus ищет ServiceMonitor по label: prometheus: kube-prometheus
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: demo-devops-app
+  namespace: monitoring
+  labels:
+    prometheus: kube-prometheus
+    app.kubernetes.io/name: demo-devops-app
+spec:
+  namespaceSelector:
+    matchNames:
+      - demo-dev
+      - demo-staging
+      - demo-prod
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: demo-devops-app
+  endpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: 15s
+      scrapeTimeout: 10s
+      # Добавляем лейбл namespace в каждую метрику для разделения env
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: environment
+          regex: "demo-(.*)"
+          replacement: "$1"

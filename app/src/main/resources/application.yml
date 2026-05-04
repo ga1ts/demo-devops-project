@@ -1,0 +1,56 @@
+server:
+  port: 8080
+  shutdown: graceful  # ждёт завершения текущих запросов при SIGTERM
+
+spring:
+  application:
+    name: demo-devops-app
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+# Actuator — открываем нужные эндпоинты
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true   # /actuator/health/liveness и /actuator/health/readiness
+  metrics:
+    tags:
+      application: ${spring.application.name}
+      environment: ${app.environment:local}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true  # гистограмма для P95/P99 в Grafana
+
+# OpenTelemetry — настройка через переменные окружения (стандарт OTEL)
+# OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
+# OTEL_SERVICE_NAME=demo-devops-app
+# OTEL_TRACES_SAMPLER=parentbased_traceidratio
+# OTEL_TRACES_SAMPLER_ARG=0.1
+otel:
+  exporter:
+    otlp:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4317}
+  resource:
+    attributes:
+      service.name: ${spring.application.name}
+      service.version: ${app.version:unknown}
+      deployment.environment: ${app.environment:local}
+
+# Приложение
+app:
+  version: ${APP_VERSION:dev}
+  environment: ${APP_ENV:local}
+
+logging:
+  pattern:
+    # MDC автоматически добавляет traceId и spanId из OTEL
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} traceId=%X{traceId} spanId=%X{spanId} - %msg%n"
+  level:
+    root: INFO
+    com.demo: DEBUG

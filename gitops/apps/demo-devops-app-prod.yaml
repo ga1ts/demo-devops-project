@@ -1,0 +1,40 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-devops-app-prod
+  namespace: argocd
+  annotations:
+    notifications.argoproj.io/subscribe.on-deployed.slack: releases
+    notifications.argoproj.io/subscribe.on-sync-failed.slack: releases
+    notifications.argoproj.io/subscribe.on-health-degraded.slack: releases
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: demo-project
+  source:
+    repoURL: git@github.com:company/gitops.git
+    targetRevision: main
+    path: gitops/environments/prod/demo-devops-app
+    helm:
+      valueFiles:
+        - values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: demo-prod
+  # Prod — НЕТ автосинка, только ручное подтверждение
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 2
+      backoff:
+        duration: 10s
+        maxDuration: 5m
+        factor: 2
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas

@@ -1,0 +1,110 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: metrics-aggregator
+  namespace: spark
+spec:
+  # Run every hour
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: metrics-aggregator
+        spec:
+          serviceAccountName: spark
+          restartPolicy: OnFailure
+          containers:
+            - name: spark-submit
+              image: apache/spark:3.5.1-scala2.12-java21-python3-ubuntu
+              command:
+                - /opt/spark/bin/spark-submit
+                - --master
+                - k8s://https://kubernetes.default.svc:443
+                - --deploy-mode
+                - cluster
+                - --name
+                - metrics-aggregator
+                - --conf
+                - spark.kubernetes.namespace=spark
+                - --conf
+                - spark.kubernetes.container.image=apache/spark:3.5.1-scala2.12-java21-python3-ubuntu
+                - --conf
+                - spark.kubernetes.authenticate.driver.serviceAccountName=spark
+                - --conf
+                - spark.executor.instances=2
+                - --conf
+                - spark.executor.memory=1g
+                - --conf
+                - spark.executor.cores=1
+                - --conf
+                - spark.driver.memory=512m
+                - --conf
+                - spark.hadoop.fs.s3a.endpoint=$(S3_ENDPOINT)
+                - --conf
+                - spark.hadoop.fs.s3a.access.key=$(S3_ACCESS_KEY)
+                - --conf
+                - spark.hadoop.fs.s3a.secret.key=$(S3_SECRET_KEY)
+                - --conf
+                - spark.hadoop.fs.s3a.path.style.access=true
+                - --conf
+                - spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem
+                - local:///opt/spark/work-dir/metrics_aggregator.py
+              env:
+                - name: S3_ENDPOINT
+                  value: "http://minio.storage.svc.cluster.local:9000"
+                - name: S3_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: spark-s3-credentials
+                      key: access_key
+                - name: S3_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: spark-s3-credentials
+                      key: secret_key
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spark
+  namespace: spark
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: spark
+  namespace: spark
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, configmaps]
+    verbs: [create, get, watch, list, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spark
+  namespace: spark
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: spark
+subjects:
+  - kind: ServiceAccount
+    name: spark
+    namespace: spark

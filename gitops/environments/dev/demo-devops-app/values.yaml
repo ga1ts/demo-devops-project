@@ -1,0 +1,37 @@
+replicaCount: 1
+
+image:
+  tag: "latest"
+
+env:
+  - name: APP_ENV
+    value: "development"
+  - name: APP_VERSION
+    value: "dev"
+  - name: OTEL_TRACES_SAMPLER_ARG
+    value: "1.0"   # 100% трейсов в dev
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+
+ingress:
+  hosts:
+    - host: demo-app.dev.company.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: demo-app-dev-tls
+      hosts:
+        - demo-app.dev.company.com
+
+pdb:
+  enabled: false
