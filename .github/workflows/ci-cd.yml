@@ -8,9 +8,7 @@ on:
 
 env:
   APP_NAME: demo-devops-app
-  ARTIFACTORY_URL: 176.108.250.141:8082
   DOCKER_REGISTRY: 176.108.250.141:8082
-  SONAR_URL: ${{ secrets.SONAR_HOST_URL }}
   IMAGE_TAG: ${{ github.sha }}
 
 jobs:
@@ -47,10 +45,9 @@ jobs:
           path: app/target/site/jacoco/
 
   sonarqube:
-    name: SonarQube Analysis
+    name: SonarCloud Analysis
     runs-on: ubuntu-latest
     needs: build-test
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,15 +60,15 @@ jobs:
           distribution: temurin
           cache: maven
 
-      - name: SonarQube Scan
+      - name: SonarCloud Scan
         working-directory: app
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           mvn verify sonar:sonar -B \
-            -Dsonar.host.url=${{ env.SONAR_URL }} \
-            -Dsonar.login=${{ secrets.SONAR_TOKEN }} \
-            -Dsonar.projectKey=${{ env.APP_NAME }} \
+            -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.organization=${{ secrets.SONAR_ORGANIZATION }} \
+            -Dsonar.projectKey=${{ secrets.SONAR_PROJECT_KEY }} \
             -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
 
       - name: Wait for Quality Gate
@@ -79,12 +76,12 @@ jobs:
         timeout-minutes: 5
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
 
   docker:
     name: Docker Build & Scan
     runs-on: ubuntu-latest
     needs: [build-test, sonarqube]
-    if: always() && needs.build-test.result == 'success'
     outputs:
       image_full: ${{ steps.meta.outputs.image_full }}
     steps:
@@ -99,14 +96,14 @@ jobs:
 
       - name: Configure insecure registry
         run: |
-          echo '{"insecure-registries":["${{ env.ARTIFACTORY_URL }}"]}' | sudo tee /etc/docker/daemon.json
+          echo '{"insecure-registries":["${{ env.DOCKER_REGISTRY }}"]}' | sudo tee /etc/docker/daemon.json
           sudo systemctl restart docker
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
         with:
           buildkitd-config-inline: |
-            [registry."${{ env.ARTIFACTORY_URL }}"]
+            [registry."${{ env.DOCKER_REGISTRY }}"]
               http = true
               insecure = true
 
@@ -129,15 +126,15 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
 
-      - name: Log in to Artifactory
+      - name: Log in to Nexus
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/')
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.ARTIFACTORY_URL }}
-          username: ${{ secrets.ARTIFACTORY_USER }}
-          password: ${{ secrets.ARTIFACTORY_TOKEN }}
+          registry: ${{ env.DOCKER_REGISTRY }}
+          username: ${{ secrets.NEXUS_USER }}
+          password: ${{ secrets.NEXUS_TOKEN }}
 
-      - name: Push to Artifactory
+      - name: Push to Nexus
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/')
         uses: docker/build-push-action@v5
         with:

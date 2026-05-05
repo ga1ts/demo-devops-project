@@ -8,6 +8,7 @@ APP_NAME="demo-devops-app"
 K8S_NAMESPACE_DEV="demo-dev"
 K8S_NAMESPACE_STAGING="demo-staging"
 K8S_NAMESPACE_PROD="demo-prod"
+K8S_NAMESPACE_PROD_ACTUAL="demo-app"
 SA_NAME="demo-devops-app"
 
 echo "==> Включаем KV v2 secrets engine"
@@ -31,7 +32,7 @@ vault write auth/kubernetes/config \
   kubernetes_ca_cert="$(cat /var/run/secrets/kubernetes.io/serviceaccount/ca.crt)"
 
 echo "==> Создаём роли для каждого namespace"
-for NS in ${K8S_NAMESPACE_DEV} ${K8S_NAMESPACE_STAGING} ${K8S_NAMESPACE_PROD}; do
+for NS in ${K8S_NAMESPACE_DEV} ${K8S_NAMESPACE_STAGING} ${K8S_NAMESPACE_PROD} ${K8S_NAMESPACE_PROD_ACTUAL}; do
   vault write auth/kubernetes/role/${APP_NAME}-${NS} \
     bound_service_account_names=${SA_NAME} \
     bound_service_account_namespaces=${NS} \
