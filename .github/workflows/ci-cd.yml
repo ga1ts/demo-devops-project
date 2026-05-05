@@ -104,6 +104,11 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          buildkitd-config-inline: |
+            [registry."${{ env.ARTIFACTORY_URL }}"]
+              http = true
+              insecure = true
 
       - name: Build Docker image
         uses: docker/build-push-action@v5
