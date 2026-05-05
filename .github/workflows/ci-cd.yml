@@ -8,8 +8,8 @@ on:
 
 env:
   APP_NAME: demo-devops-app
-  ARTIFACTORY_URL: artifactory.company.com
-  DOCKER_REGISTRY: artifactory.company.com/docker
+  ARTIFACTORY_URL: 176.108.250.141:8082
+  DOCKER_REGISTRY: 176.108.250.141:8082
   SONAR_URL: ${{ secrets.SONAR_HOST_URL }}
   IMAGE_TAG: ${{ github.sha }}
 
