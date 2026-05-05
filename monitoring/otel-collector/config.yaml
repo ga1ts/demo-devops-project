@@ -56,7 +56,7 @@ exporters:
       insecure: true
 
   prometheusremotewrite:
-    endpoint: http://mimir-nginx.monitoring.svc.cluster.local/api/v1/push
+    endpoint: http://mimir.monitoring.svc.cluster.local:9009/api/v1/push
     tls:
       insecure: true
     headers:

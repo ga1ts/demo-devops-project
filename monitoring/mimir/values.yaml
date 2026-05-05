@@ -1,5 +1,6 @@
-# Grafana Mimir — single-binary mode (для демо; distributed mode для prod)
-# helm upgrade --install mimir grafana/mimir-distributed -f monitoring/mimir/values.yaml -n monitoring
+# Grafana Mimir — single-binary Deployment (monitoring/mimir/mimir.yaml)
+# grafana/mimir-distributed chart too heavy for demo (requires Kafka in 6.x)
+# Deploy with: kubectl apply -f monitoring/mimir/mimir.yaml
 
 mimir:
   structuredConfig:
