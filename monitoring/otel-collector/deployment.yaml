@@ -5,6 +5,10 @@ metadata:
   namespace: monitoring
 data:
   config.yaml: |
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+
     receivers:
       otlp:
         protocols:
@@ -12,6 +16,13 @@ data:
             endpoint: 0.0.0.0:4317
           http:
             endpoint: 0.0.0.0:4318
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: otel-collector
+              static_configs:
+                - targets: [localhost:8888]
+
     processors:
       batch:
         timeout: 5s
@@ -20,6 +31,11 @@ data:
         limit_mib: 512
         spike_limit_mib: 128
         check_interval: 5s
+      resource:
+        attributes:
+          - key: deployment.environment
+            from_attribute: k8s.namespace.name
+            action: insert
       k8sattributes:
         auth_type: serviceAccount
         passthrough: false
@@ -29,27 +45,43 @@ data:
             - k8s.namespace.name
             - k8s.deployment.name
             - k8s.node.name
+        pod_association:
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.ip
+          - sources:
+              - from: connection
+
     exporters:
       otlp/tempo:
         endpoint: http://tempo.monitoring.svc.cluster.local:4317
         tls:
           insecure: true
       prometheusremotewrite:
-        endpoint: http://mimir.monitoring.svc.cluster.local:9009/api/v1/push
+        endpoint: http://mimir-nginx.monitoring.svc.cluster.local/api/v1/push
         tls:
           insecure: true
         headers:
           X-Scope-OrgID: demo
+      debug:
+        verbosity: normal
+
     service:
+      extensions: [health_check]
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [memory_limiter, k8sattributes, batch]
+          processors: [memory_limiter, k8sattributes, resource, batch]
           exporters: [otlp/tempo]
         metrics:
-          receivers: [otlp]
-          processors: [memory_limiter, k8sattributes, batch]
+          receivers: [otlp, prometheus]
+          processors: [memory_limiter, k8sattributes, resource, batch]
           exporters: [prometheusremotewrite]
+      telemetry:
+        logs:
+          level: warn
+        metrics:
+          address: 0.0.0.0:8888
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -90,7 +122,7 @@ metadata:
   labels:
     app: otel-collector
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: otel-collector
@@ -105,9 +137,10 @@ spec:
           image: otel/opentelemetry-collector-contrib:0.100.0
           args: ["--config=/conf/config.yaml"]
           ports:
-            - containerPort: 4317  # OTLP gRPC
-            - containerPort: 4318  # OTLP HTTP
-            - containerPort: 8888  # Collector metrics
+            - containerPort: 4317
+            - containerPort: 4318
+            - containerPort: 8888
+            - containerPort: 13133
           resources:
             requests:
               cpu: 100m
@@ -123,10 +156,13 @@ spec:
               path: /
               port: 13133
             initialDelaySeconds: 10
+            periodSeconds: 15
           readinessProbe:
             httpGet:
               path: /
               port: 13133
+            initialDelaySeconds: 5
+            periodSeconds: 10
       volumes:
         - name: config
           configMap:

@@ -1,3 +1,7 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
 receivers:
   otlp:
     protocols:
@@ -46,25 +50,23 @@ processors:
           - from: connection
 
 exporters:
-  # Traces → Grafana Tempo
   otlp/tempo:
     endpoint: http://tempo.monitoring.svc.cluster.local:4317
     tls:
       insecure: true
 
-  # Metrics → Grafana Mimir (remote_write)
   prometheusremotewrite:
-    endpoint: http://mimir.monitoring.svc.cluster.local:9009/api/v1/push
+    endpoint: http://mimir-nginx.monitoring.svc.cluster.local/api/v1/push
     tls:
       insecure: true
     headers:
       X-Scope-OrgID: demo
 
-  # Debug (disable in prod)
   debug:
     verbosity: normal
 
 service:
+  extensions: [health_check]
   pipelines:
     traces:
       receivers: [otlp]

@@ -44,8 +44,8 @@ tempoQuery:
 
 persistence:
   enabled: true
-  storageClassName: standard
-  size: 20Gi
+  storageClassName: local-path
+  size: 10Gi
 
 resources:
   requests:

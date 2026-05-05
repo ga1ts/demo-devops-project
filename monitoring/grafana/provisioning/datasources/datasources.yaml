@@ -4,21 +4,35 @@ datasources:
   - name: Prometheus
     type: prometheus
     uid: prometheus
-    url: http://prometheus:9090
+    url: http://prometheus-operated.monitoring.svc.cluster.local:9090
     isDefault: true
     jsonData:
       httpMethod: GET
+      exemplarTraceIdDestinations:
+        - name: traceID
+          datasourceUid: tempo
 
   - name: Tempo
     type: tempo
     uid: tempo
-    url: http://tempo:3200
+    url: http://tempo.monitoring.svc.cluster.local:3100
     jsonData:
       httpMethod: GET
       tracesToLogs:
         datasourceUid: prometheus
         filterByTraceID: true
+      tracesToMetrics:
+        datasourceUid: mimir
+        tags: [job, instance]
       serviceMap:
-        datasourceUid: prometheus
+        datasourceUid: mimir
       nodeGraph:
         enabled: true
+
+  - name: Mimir
+    type: prometheus
+    uid: mimir
+    url: http://mimir-nginx.monitoring.svc.cluster.local/prometheus
+    jsonData:
+      httpMethod: GET
+      prometheusType: Mimir

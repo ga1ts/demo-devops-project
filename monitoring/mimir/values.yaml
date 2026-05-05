@@ -66,8 +66,8 @@ singleBinary:
       memory: 4Gi
   persistentVolume:
     enabled: true
-    size: 50Gi
-    storageClass: standard
+    size: 10Gi
+    storageClass: local-path
 
 # Nginx gateway for /api/v1/push endpoint
 nginx:
