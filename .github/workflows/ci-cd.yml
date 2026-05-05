@@ -10,6 +10,7 @@ env:
   APP_NAME: demo-devops-app
   DOCKER_REGISTRY: 176.108.250.141:8082
   IMAGE_TAG: ${{ github.sha }}
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
   build-test:
