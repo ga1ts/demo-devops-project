@@ -1,5 +1,5 @@
 # ─── Stage 1: Build ───────────────────────────────────────────────────────────
-FROM maven:3.9.6-eclipse-temurin-21 AS builder
+FROM maven:3.9.14-eclipse-temurin-25 AS builder
 
 WORKDIR /build
 
