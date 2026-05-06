@@ -88,7 +88,7 @@ docker-build:
         --severity HIGH,CRITICAL \
         --ignore-unfixed \
         --format table \
-        ${IMAGE_FULL}
+        ${IMAGE_FULL} 2>&1 | tee trivy-report.txt; exit "${PIPESTATUS[0]}"
   artifacts:
     paths:
       - trivy-report.txt
