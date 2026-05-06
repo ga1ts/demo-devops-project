@@ -6,7 +6,7 @@ metadata:
   name: demo-devops-app
   namespace: monitoring
   labels:
-    prometheus: kube-prometheus
+    release: kube-prom
     app.kubernetes.io/name: demo-devops-app
 spec:
   namespaceSelector:
