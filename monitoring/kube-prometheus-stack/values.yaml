@@ -1,0 +1,58 @@
+alertmanager:
+  enabled: true
+  service:
+    type: NodePort
+    nodePort: 30903
+  alertmanagerSpec:
+    storage:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 1Gi
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      group_by: [alertname, job, severity]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      receiver: "null"
+      routes:
+        - matchers:
+            - alertname =~ "Watchdog|InfoInhibitor"
+          receiver: "null"
+        - matchers:
+            - severity = critical
+          receiver: "null"
+          continue: true
+        - matchers:
+            - severity = warning
+          receiver: "null"
+    inhibit_rules:
+      - source_matchers:
+          - severity = critical
+        target_matchers:
+          - severity = warning
+        equal: [alertname, job]
+    receivers:
+      - name: "null"
+
+grafana:
+  adminPassword: admin123
+  service:
+    type: NodePort
+    nodePort: 30300
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30900
+  prometheusSpec:
+    retention: 7d
+    remoteWrite:
+      - url: http://mimir.monitoring.svc.cluster.local:9009/api/v1/push
+        headers:
+          X-Scope-OrgID: demo
