@@ -10,13 +10,16 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: demo-project
-  source:
-    repoURL: git@github.com:company/gitops.git
-    targetRevision: main
-    path: gitops/environments/staging/demo-devops-app
-    helm:
-      valueFiles:
-        - values.yaml
+  sources:
+    - repoURL: git@github.com:company/demo-devops-project.git
+      targetRevision: main
+      path: helm/demo-devops-app
+      helm:
+        valueFiles:
+          - $values/environments/staging/demo-devops-app/values.yaml
+    - repoURL: git@github.com:company/gitops.git
+      targetRevision: main
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: demo-staging

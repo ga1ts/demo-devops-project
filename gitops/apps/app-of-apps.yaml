@@ -11,7 +11,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: git@github.com:company/gitops.git
+    repoURL: git@github.com:company/demo-devops-project.git
     targetRevision: main
     path: gitops/apps
   destination:
