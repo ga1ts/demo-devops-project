@@ -13,14 +13,14 @@ spec:
         # Алерт: приложение недоступно (нет подов)
         - alert: DemoAppDown
           expr: |
-            absent(up{job="demo-devops-app", environment="prod"} == 1)
+            absent(up{job=~"demo-devops-app.*"} == 1)
           for: 1m
           labels:
             severity: critical
             team: platform
           annotations:
-            summary: "demo-devops-app недоступно в prod"
-            description: "Нет ни одного живого пода demo-devops-app в prod уже {{ $value }} минут"
+            summary: "demo-devops-app недоступно"
+            description: "Нет ни одного живого пода demo-devops-app уже {{ $value }} минут"
             runbook: "https://wiki.company.com/runbooks/demo-devops-app"
 
         # Алерт: высокий error rate (5xx)
@@ -28,13 +28,11 @@ spec:
           expr: |
             sum(rate(http_server_requests_seconds_count{
               application="demo-devops-app",
-              status=~"5..",
-              environment="prod"
+              status=~"5.."
             }[5m]))
             /
             sum(rate(http_server_requests_seconds_count{
-              application="demo-devops-app",
-              environment="prod"
+              application="demo-devops-app"
             }[5m])) > 0.05
           for: 5m
           labels:
@@ -49,8 +47,7 @@ spec:
           expr: |
             histogram_quantile(0.95,
               sum(rate(http_server_requests_seconds_bucket{
-                application="demo-devops-app",
-                environment="prod"
+                application="demo-devops-app"
               }[5m])) by (le)
             ) > 1.0
           for: 5m
@@ -68,14 +65,12 @@ spec:
           expr: |
             jvm_memory_used_bytes{
               application="demo-devops-app",
-              area="heap",
-              environment="prod"
+              area="heap"
             }
             /
             jvm_memory_max_bytes{
               application="demo-devops-app",
-              area="heap",
-              environment="prod"
+              area="heap"
             } > 0.85
           for: 10m
           labels:
