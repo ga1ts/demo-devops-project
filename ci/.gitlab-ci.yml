@@ -127,14 +127,19 @@ update-gitops:
   script:
     - git clone ${GITOPS_REPO} gitops
     - cd gitops
+    - git config user.email "gitlab-ci@company.com"
+    - git config user.name  "GitLab CI"
     - |
       sed -i "s|tag:.*|tag: \"${IMAGE_TAG}\"|" \
         environments/prod/${APP_NAME}/values.yaml
-    - git config user.email "gitlab-ci@company.com"
-    - git config user.name  "GitLab CI"
     - git add environments/prod/${APP_NAME}/values.yaml
     - git commit -m "chore: bump ${APP_NAME} to ${IMAGE_TAG} [ci skip]"
-    - git push origin main
+    - |
+      for i in 1 2 3; do
+        git push origin main && break
+        echo "Push attempt $i failed, rebasing on latest..."
+        git pull --rebase origin main
+      done
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
   environment:
