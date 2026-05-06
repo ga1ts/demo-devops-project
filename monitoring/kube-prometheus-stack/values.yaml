@@ -3,34 +3,28 @@ alertmanager:
   service:
     type: NodePort
     nodePort: 30903
-  alertmanagerSpec:
-    storage:
-      volumeClaimTemplate:
-        spec:
-          accessModes: [ReadWriteOnce]
-          resources:
-            requests:
-              storage: 1Gi
   config:
     global:
       resolve_timeout: 5m
+      # slack_api_url задаётся через Secret (см. alertmanager-slack-secret)
+      slack_api_url: "$(SLACK_WEBHOOK_URL)"
     route:
       group_by: [alertname, job, severity]
       group_wait: 30s
       group_interval: 5m
       repeat_interval: 4h
-      receiver: "null"
+      receiver: slack-warnings
       routes:
         - matchers:
             - alertname =~ "Watchdog|InfoInhibitor"
           receiver: "null"
         - matchers:
             - severity = critical
-          receiver: "null"
+          receiver: slack-critical
           continue: true
         - matchers:
             - severity = warning
-          receiver: "null"
+          receiver: slack-warnings
     inhibit_rules:
       - source_matchers:
           - severity = critical
@@ -39,6 +33,45 @@ alertmanager:
         equal: [alertname, job]
     receivers:
       - name: "null"
+
+      - name: slack-critical
+        slack_configs:
+          - channel: "#alerts-critical"
+            send_resolved: true
+            title: '[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }}'
+            text: |
+              {{ range .Alerts }}
+              *Alert:* {{ .Annotations.summary }}
+              *Description:* {{ .Annotations.description }}
+              *Severity:* {{ .Labels.severity }}
+              {{ end }}
+            color: '{{ if eq .Status "firing" }}danger{{ else }}good{{ end }}'
+
+      - name: slack-warnings
+        slack_configs:
+          - channel: "#alerts-warnings"
+            send_resolved: true
+            title: '[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }}'
+            text: |
+              {{ range .Alerts }}
+              *Alert:* {{ .Annotations.summary }}
+              *Description:* {{ .Annotations.description }}
+              {{ end }}
+            color: '{{ if eq .Status "firing" }}warning{{ else }}good{{ end }}'
+
+  # Webhook URL передаётся через Secret, не хранится в values.yaml
+  # Создать secret:
+  #   kubectl create secret generic alertmanager-slack-secret \
+  #     --from-literal=slack-webhook-url=https://hooks.slack.com/services/XXX \
+  #     -n monitoring
+  alertmanagerSpec:
+    storage:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 1Gi
 
 grafana:
   adminPassword: admin123

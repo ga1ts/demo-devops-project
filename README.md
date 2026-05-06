@@ -162,6 +162,8 @@ demo-devops-project/
 
 ## CI/CD Пайплайн
 
+> Репозиторий содержит три реализации пайплайна — GitLab CI, Jenkins и GitHub Actions — как **reference implementations** для сравнения подходов. В реальном проекте выбирается одна система.
+
 ```
 git push
   └─► CI триггер (GitLab CI / Jenkins / GitHub Actions)
@@ -243,6 +245,48 @@ kubectl get policyreport -A
 | Трейсы | OTLP → OTel | Tempo | 24h |
 
 Grafana настроена с `derivedFields`: из лога по `traceId` — клик → Tempo. Из трейса → связанные логи в Loki.
+
+### Алертинг
+
+Alertmanager маршрутизирует уведомления по severity в отдельные Slack-каналы:
+
+| Severity | Receiver | Канал |
+|---|---|---|
+| critical | slack-critical | `#alerts-critical` |
+| warning | slack-warnings | `#alerts-warnings` |
+| Watchdog / InfoInhibitor | null | — (системные алерты заглушены) |
+
+Настроены алерты (`monitoring/prometheus/alerts.yaml`):
+
+| Алерт | Условие | Severity |
+|---|---|---|
+| `DemoAppDown` | нет живых подов > 1m | critical |
+| `DemoAppHighErrorRate` | 5xx rate > 5% за 5m | critical |
+| `DemoAppHighLatency` | P95 latency > 1s за 5m | warning |
+| `DemoAppHighHeapUsage` | JVM heap > 85% за 10m | warning |
+| `DemoAppCrashLooping` | рестарты > 3 за 15m | critical |
+| `CertificateExpiringSoon` | TLS cert истекает < 14d | warning |
+| `CertificateNotReady` | cert-manager не может выпустить cert | critical |
+
+Webhook URL не хранится в values.yaml — передаётся через Secret:
+
+```bash
+kubectl create secret generic alertmanager-slack-secret \
+  --from-literal=slack-webhook-url=https://hooks.slack.com/services/XXX/YYY/ZZZ \
+  -n monitoring
+```
+
+### Масштабирование OTel Collector
+
+По умолчанию развёртывается 1 реплика (single point of failure). Для production:
+
+```yaml
+# monitoring/otel-collector/deployment.yaml
+spec:
+  replicas: 2          # минимум для HA
+```
+
+При масштабировании трейсы нужно направлять через балансировщик с `load_balancing` exporter вместо прямого OTLP, чтобы spans одного trace попадали на один коллектор.
 
 ## Быстрый старт
 
@@ -385,12 +429,39 @@ velero backup create manual-$(date +%Y%m%d) --include-namespaces demo-prod
 # Список бэкапов
 velero backup get
 
-# Восстановление
-velero restore create --from-backup <backup-name>
-
-# Статус бэкапа
+# Статус и детали бэкапа
 velero backup describe <backup-name> --details
 ```
+
+### Disaster Recovery: восстановление на чистом кластере
+
+Сценарий: полная потеря ноды, поднимается новый k3s-кластер с MinIO.
+
+```bash
+# 1. Установить Velero на новый кластер (MinIO должен быть доступен)
+bash velero/install.sh
+
+# 2. Убедиться что бэкапы видны
+velero backup get
+
+# 3. Восстановить prod-окружение из последнего daily-full
+velero restore create restore-prod-$(date +%Y%m%d) \
+  --from-schedule daily-full \
+  --include-namespaces demo-prod,monitoring,storage \
+  --wait
+
+# 4. Проверить статус восстановления
+velero restore describe restore-prod-$(date +%Y%m%d)
+kubectl get pods -n demo-prod
+
+# 5. Восстановить Vault (отдельно, с большим retention)
+velero restore create restore-vault-$(date +%Y%m%d) \
+  --from-schedule daily-vault \
+  --include-namespaces vault \
+  --wait
+```
+
+> **Важно:** после восстановления Vault необходимо выполнить `vault operator unseal`, так как unseal keys не хранятся в бэкапе.
 
 ## Ключевые архитектурные решения
 
