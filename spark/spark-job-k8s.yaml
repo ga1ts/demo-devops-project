@@ -128,7 +128,9 @@ data:
             return
         write_results(compute_red_metrics(raw), f"{AGGREGATED_OUTPUT_PATH}red/")
         write_results(compute_jvm_summary(raw), f"{AGGREGATED_OUTPUT_PATH}jvm/")
-        print(f"Processed {count} records since {since.isoformat()}")
+        print(f"Processed {count} metric records since {since.isoformat()}")
+        print(f"RED output: {AGGREGATED_OUTPUT_PATH}red/")
+        print(f"JVM output: {AGGREGATED_OUTPUT_PATH}jvm/")
         spark.stop()
 
     if __name__ == "__main__":

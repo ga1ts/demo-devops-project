@@ -1,17 +1,18 @@
 """
 Spark job: aggregate application metrics from object storage.
-Reads Prometheus remote_write data (or app logs) from S3/MinIO,
-computes hourly RED metrics, and writes aggregated results back.
+Reads Prometheus remote_write data from S3/MinIO (Parquet),
+computes hourly RED metrics and JVM summary, writes results back.
 
 Usage:
   spark-submit \
     --master k8s://https://<k8s-api>:6443 \
-    --deploy-mode cluster \
-    --conf spark.kubernetes.container.image=spark:3.5-scala2.12 \
-    --conf spark.hadoop.fs.s3a.endpoint=http://minio.storage.svc:9000 \
+    --deploy-mode client \
+    --conf spark.kubernetes.container.image=apache/spark:3.5.1-python3 \
+    --conf spark.hadoop.fs.s3a.endpoint=http://minio.storage.svc.cluster.local:9000 \
     --conf spark.hadoop.fs.s3a.access.key=<key> \
     --conf spark.hadoop.fs.s3a.secret.key=<secret> \
     --conf spark.hadoop.fs.s3a.path.style.access=true \
+    --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem \
     spark/metrics_aggregator.py
 """
 
@@ -164,17 +165,24 @@ def main():
 
     since = datetime.now(tz=timezone.utc) - timedelta(hours=LOOKBACK_HOURS)
 
-    raw = read_raw_metrics(spark, since)
-    raw.cache()
+    try:
+        raw = read_raw_metrics(spark, since)
+        raw.cache()
+        count = raw.count()
+    except Exception as e:
+        print(f"No input data found (path may not exist yet): {e}")
+        spark.stop()
+        return
 
-    red = compute_red_metrics(raw)
-    write_results(red, f"{AGGREGATED_OUTPUT_PATH}red/")
+    if count == 0:
+        print(f"No records since {since.isoformat()}, skipping aggregation.")
+        spark.stop()
+        return
 
-    jvm = compute_jvm_summary(raw)
-    write_results(jvm, f"{AGGREGATED_OUTPUT_PATH}jvm/")
+    write_results(compute_red_metrics(raw), f"{AGGREGATED_OUTPUT_PATH}red/")
+    write_results(compute_jvm_summary(raw), f"{AGGREGATED_OUTPUT_PATH}jvm/")
 
-    total_records = raw.count()
-    print(f"Processed {total_records} metric records since {since.isoformat()}")
+    print(f"Processed {count} metric records since {since.isoformat()}")
     print(f"RED output: {AGGREGATED_OUTPUT_PATH}red/")
     print(f"JVM output: {AGGREGATED_OUTPUT_PATH}jvm/")
 
