@@ -276,6 +276,8 @@ kubectl create secret generic alertmanager-slack-secret \
   -n monitoring
 ```
 
+> В production Slack webhook рекомендуется хранить в Vault и синхронизировать через ESO — так же, как и остальные секреты приложения.
+
 ### Масштабирование OTel Collector
 
 По умолчанию развёртывается 1 реплика (single point of failure). Для production:
@@ -489,4 +491,4 @@ velero restore create restore-vault-$(date +%Y%m%d) \
 | OTel Collector — 1 реплика | Single point of failure для трейсов и метрик | Масштабировать до 2+ реплик с балансировкой |
 | Kyverno failurePolicy: Ignore | Fail-open: при падении Kyverno политики не применяются | Переключить на `Fail` после стабилизации, с PodDisruptionBudget для Kyverno |
 | Нет image signing | Trivy сканирует, но подлинность образа не гарантируется | Добавить Cosign + Kyverno policy `verify-image` |
-| Нет DR-плана | Нет инструкции по восстановлению после полной потери кластера | Документировать RTO/RPO, протестировать velero restore на чистом кластере |
+| DR-план не протестирован в production | Процедура восстановления описана, но реальный failover не проверялся | Провести учения: velero restore на чистом кластере, зафиксировать RTO/RPO |
