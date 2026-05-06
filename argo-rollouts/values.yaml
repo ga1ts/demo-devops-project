@@ -1,0 +1,30 @@
+# Argo Rollouts — progressive delivery controller
+# helm upgrade --install argo-rollouts argo/argo-rollouts \
+#   -n argo-rollouts --create-namespace \
+#   -f argo-rollouts/values.yaml
+
+controller:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# Dashboard UI (опционально, удобно для dev)
+dashboard:
+  enabled: true
+  service:
+    type: NodePort
+    nodePort: 30810
+
+# ServiceMonitor для Prometheus
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+    additionalLabels:
+      release: kube-prom

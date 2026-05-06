@@ -1,0 +1,64 @@
+{{- if .Values.rollout.enabled }}
+{{- $open := "{{" }}
+{{- $close := "}}" }}
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "demo-devops-app.fullname" . }}-success-rate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "demo-devops-app.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: canary-hash
+    - name: service-name
+
+  metrics:
+    # Метрика 1: error rate < порога (5xx / все запросы)
+    # Фильтрует только canary-поды по pod-template-hash
+    - name: error-rate
+      interval: 30s
+      count: 5
+      failureLimit: 1
+      provider:
+        prometheus:
+          address: {{ .Values.rollout.analysis.prometheusAddress }}
+          query: |
+            sum(
+              rate(http_server_requests_seconds_count{
+                job="{{ $open }} args.service-name {{ $close }}",
+                status=~"5..",
+                pod=~".*{{ $open }} args.canary-hash {{ $close }}.*"
+              }[2m])
+            )
+            /
+            sum(
+              rate(http_server_requests_seconds_count{
+                job="{{ $open }} args.service-name {{ $close }}",
+                pod=~".*{{ $open }} args.canary-hash {{ $close }}.*"
+              }[2m])
+            )
+      # NaN означает отсутствие трафика на canary — считаем успехом
+      successCondition: isNaN(result[0]) || result[0] <= {{ .Values.rollout.analysis.errorRateThreshold }}
+      failureCondition: "!isNaN(result[0]) && result[0] > {{ .Values.rollout.analysis.errorRateThreshold }}"
+
+    # Метрика 2: P99 latency < порога (500ms)
+    - name: latency-p99
+      interval: 30s
+      count: 5
+      failureLimit: 1
+      provider:
+        prometheus:
+          address: {{ .Values.rollout.analysis.prometheusAddress }}
+          query: |
+            histogram_quantile(0.99,
+              sum(
+                rate(http_server_requests_seconds_bucket{
+                  job="{{ $open }} args.service-name {{ $close }}",
+                  pod=~".*{{ $open }} args.canary-hash {{ $close }}.*"
+                }[2m])
+              ) by (le)
+            )
+      successCondition: isNaN(result[0]) || result[0] <= {{ .Values.rollout.analysis.latencyP99Threshold }}
+      failureCondition: "!isNaN(result[0]) && result[0] > {{ .Values.rollout.analysis.latencyP99Threshold }}"
+{{- end }}

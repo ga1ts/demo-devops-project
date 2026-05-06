@@ -38,8 +38,12 @@ spec:
         maxDuration: 3m
         factor: 2
   ignoreDifferences:
-    # HPA меняет реплики — не считаем это drift
     - group: apps
       kind: Deployment
       jsonPointers:
         - /spec/replicas
+    - group: argoproj.io
+      kind: Rollout
+      jsonPointers:
+        - /spec/replicas
+        - /status

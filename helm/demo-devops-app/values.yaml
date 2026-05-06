@@ -143,6 +143,17 @@ pdb:
   enabled: true
   minAvailable: 1
 
+# Argo Rollouts — canary-деплой с автоматическим анализом метрик
+rollout:
+  enabled: true
+  canary:
+    pauseDuration: "2m"           # пауза между шагами (20% → анализ → 50% → анализ)
+    requireManualApproval: false  # true в prod: пауза на 50% до ручного подтверждения
+  analysis:
+    prometheusAddress: http://prometheus-operated.monitoring.svc.cluster.local:9090
+    errorRateThreshold: "0.05"    # откат если 5xx > 5%
+    latencyP99Threshold: "0.5"    # откат если P99 > 500ms
+
 # NetworkPolicy — изоляция на уровне сети (default-deny + явные allow)
 networkPolicy:
   enabled: true
