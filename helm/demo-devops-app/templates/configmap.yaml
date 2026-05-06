@@ -5,4 +5,6 @@ metadata:
   labels:
     {{- include "demo-devops-app.labels" . | nindent 4 }}
 data:
-  APP_ENV: {{ .Values.env | toJson | quote }}
+  {{- range .Values.env }}
+  {{ .name }}: {{ .value | quote }}
+  {{- end }}
