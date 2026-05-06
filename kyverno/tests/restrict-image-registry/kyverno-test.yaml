@@ -1,0 +1,24 @@
+name: test-restrict-image-registry
+policies:
+  - ../../policies/restrict-image-registry.yaml
+resources:
+  - demo-namespace.yaml
+  - trusted-image-pod.yaml
+  - untrusted-image-pod.yaml
+  - other-namespace-pod.yaml
+results:
+  # Образ из корпоративного registry — должен пройти
+  - policy: restrict-image-registry
+    rule: restrict-to-company-registry
+    resource: trusted-image-pod
+    result: pass
+  # Образ с Docker Hub — должен быть заблокирован
+  - policy: restrict-image-registry
+    rule: restrict-to-company-registry
+    resource: untrusted-image-pod
+    result: fail
+  # Под не в demo-* namespace — политика не применяется
+  - policy: restrict-image-registry
+    rule: restrict-to-company-registry
+    resource: other-namespace-pod
+    result: pass

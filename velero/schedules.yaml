@@ -1,0 +1,69 @@
+# Расписания автоматических бэкапов
+# Применять после установки Velero: kubectl apply -f velero/schedules.yaml
+
+---
+# Ежедневный бэкап всех namespace-ов приложения + мониторинга
+# Хранение: 7 дней (168 часов)
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: daily-full
+  namespace: velero
+spec:
+  schedule: "0 2 * * *"   # каждый день в 02:00 UTC
+  template:
+    includedNamespaces:
+      - demo-dev
+      - demo-staging
+      - demo-prod
+      - monitoring
+      - storage
+    excludedResources:
+      - events
+      - events.events.k8s.io
+    storageLocation: default
+    ttl: 168h0m0s           # 7 дней
+    defaultVolumesToFsBackup: true
+    snapshotVolumes: false
+
+---
+# Ежедневный бэкап Vault (секреты критичны, отдельное расписание)
+# Хранение: 30 дней
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: daily-vault
+  namespace: velero
+spec:
+  schedule: "30 2 * * *"  # каждый день в 02:30 UTC
+  template:
+    includedNamespaces:
+      - vault
+    storageLocation: default
+    ttl: 720h0m0s           # 30 дней
+    defaultVolumesToFsBackup: true
+    snapshotVolumes: false
+
+---
+# Еженедельный бэкап всего кластера (cluster-scoped ресурсы)
+# Хранение: 4 недели
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: weekly-cluster
+  namespace: velero
+spec:
+  schedule: "0 3 * * 0"   # каждое воскресенье в 03:00 UTC
+  template:
+    includeClusterResources: true
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - kube-node-lease
+    excludedResources:
+      - events
+      - events.events.k8s.io
+    storageLocation: default
+    ttl: 672h0m0s           # 28 дней
+    defaultVolumesToFsBackup: true
+    snapshotVolumes: false

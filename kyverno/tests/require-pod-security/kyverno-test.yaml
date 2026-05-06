@@ -1,0 +1,45 @@
+name: test-require-pod-security
+policies:
+  - ../../policies/require-pod-security.yaml
+resources:
+  - demo-namespace.yaml
+  - secure-pod.yaml
+  - missing-nonroot-pod.yaml
+  - privilege-escalation-pod.yaml
+  - writable-rootfs-pod.yaml
+results:
+  # Полностью hardened под — все 4 правила должны пройти
+  - policy: require-pod-security
+    rule: require-run-as-non-root
+    resource: secure-pod
+    result: pass
+  - policy: require-pod-security
+    rule: require-no-privilege-escalation
+    resource: secure-pod
+    result: pass
+  - policy: require-pod-security
+    rule: require-readonly-rootfs
+    resource: secure-pod
+    result: pass
+  - policy: require-pod-security
+    rule: require-drop-all-capabilities
+    resource: secure-pod
+    result: pass
+
+  # Отсутствует runAsNonRoot — первое правило блокирует
+  - policy: require-pod-security
+    rule: require-run-as-non-root
+    resource: missing-nonroot-pod
+    result: fail
+
+  # allowPrivilegeEscalation: true — второе правило блокирует
+  - policy: require-pod-security
+    rule: require-no-privilege-escalation
+    resource: privilege-escalation-pod
+    result: fail
+
+  # readOnlyRootFilesystem: false — третье правило блокирует
+  - policy: require-pod-security
+    rule: require-readonly-rootfs
+    resource: writable-rootfs-pod
+    result: fail

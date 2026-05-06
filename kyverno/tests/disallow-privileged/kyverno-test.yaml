@@ -1,0 +1,23 @@
+name: test-disallow-privileged
+policies:
+  - ../../policies/disallow-privileged.yaml
+resources:
+  - safe-pod.yaml
+  - privileged-pod.yaml
+  - kube-system-pod.yaml
+results:
+  # Обычный под без privileged — должен пройти
+  - policy: disallow-privileged-containers
+    rule: disallow-privileged
+    resource: safe-pod
+    result: pass
+  # Под с privileged: true — должен быть заблокирован
+  - policy: disallow-privileged-containers
+    rule: disallow-privileged
+    resource: privileged-pod
+    result: fail
+  # Под в kube-system исключён из политики — должен пройти
+  - policy: disallow-privileged-containers
+    rule: disallow-privileged
+    resource: kube-system-pod
+    result: pass

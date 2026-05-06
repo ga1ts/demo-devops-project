@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: missing-nonroot-pod
+  namespace: demo-prod
+spec:
+  # securityContext.runAsNonRoot отсутствует — нарушение
+  containers:
+    - name: app
+      image: artifactory.company.com/docker/demo-devops-app:1.0.0
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]

@@ -1,0 +1,72 @@
+# Velero — backup & disaster recovery
+# Backend: MinIO (уже в кластере, namespace storage)
+# PV backup: Node Agent (restic/kopia) — CSI snapshots не работают с local-path
+
+initContainers:
+  - name: velero-plugin-for-aws
+    image: velero/velero-plugin-for-aws:v1.10.0
+    imagePullPolicy: IfNotPresent
+    volumeMounts:
+      - mountPath: /target
+        name: plugins
+
+configuration:
+  backupStorageLocation:
+    - name: default
+      provider: aws
+      bucket: velero
+      default: true
+      config:
+        region: minio
+        s3ForcePathStyle: "true"
+        s3Url: http://minio.storage.svc.cluster.local:9000
+        publicUrl: http://minio.storage.svc.cluster.local:9000
+
+  volumeSnapshotLocation:
+    - name: default
+      provider: aws
+      config:
+        region: minio
+
+  # Использовать file-system backup для всех PV по умолчанию
+  # (local-path не поддерживает CSI VolumeSnapshot)
+  defaultVolumesToFsBackup: true
+
+credentials:
+  useSecret: true
+  # Secret создаётся в install.sh из minio-credentials в namespace storage
+  name: velero-credentials
+
+# Node Agent (restic/kopia) — обязателен для file-system backup PV
+deployNodeAgent: true
+
+nodeAgent:
+  podVolumePath: /var/lib/kubelet/pods
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# CSI snapshots не нужны (local-path не поддерживает)
+snapshotsEnabled: false
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+    additionalLabels:
+      release: kube-prom
+
+upgradeCRDs: true

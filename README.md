@@ -246,6 +246,18 @@ Grafana настроена с `derivedFields`: из лога по `traceId` — 
 
 ## Быстрый старт
 
+### Минимальные требования к кластеру
+
+| Ресурс | Минимум | Рекомендуется |
+|---|---|---|
+| CPU | 4 vCPU | 8 vCPU |
+| RAM | 8 GB | 16 GB |
+| Диск | 40 GB | 100 GB |
+| ОС | Linux (Ubuntu 22.04 / Debian 12) | — |
+
+> Полный стек (Mimir + Loki + Tempo + Vault + OTel + Grafana) потребляет ~4-5 GB RAM в idle.
+> На k3s с 2 GB RAM запустить не получится.
+
 ### Предварительные требования
 
 ```bash
@@ -258,6 +270,10 @@ curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
 # ArgoCD CLI
 curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
 chmod +x argocd && mv argocd /usr/local/bin/
+
+# Velero CLI
+curl -sSL https://github.com/vmware-tanzu/velero/releases/latest/download/velero-linux-amd64.tar.gz \
+  | tar -xz --strip-components=1 -C /usr/local/bin velero-*-linux-amd64/velero
 ```
 
 ### Установка инфраструктуры
@@ -272,16 +288,24 @@ bash vault/setup.sh
 # 3. Стек наблюдаемости: Prometheus + Mimir + Loki + Tempo + Grafana
 bash monitoring/deploy.sh
 
-# 4. Kyverno (после деплоя workload-ов — Enforce-политики блокируют несоответствующие поды)
-bash kyverno/install.sh
+# 4. MinIO (объектное хранилище для Spark и Velero)
+kubectl apply -f spark/minio.yaml
 
-# 5. Argo Rollouts
+# 5. Velero: backup & disaster recovery (backend — MinIO)
+bash velero/install.sh
+
+# 6. Argo Rollouts
 helm upgrade --install argo-rollouts argo-rollouts/argo-rollouts \
   --namespace argo-rollouts --create-namespace \
   -f argo-rollouts/values.yaml
 
-# 6. ArgoCD app-of-apps
+# 7. ArgoCD app-of-apps (деплоит приложение во все среды)
 kubectl apply -f gitops/apps/app-of-apps.yaml
+
+# 8. Kyverno — устанавливается последним, после того как все workload-ы запущены.
+#    Enforce-режим блокирует несоответствующие поды при создании.
+#    На работающие поды политики не влияют до их пересоздания.
+bash kyverno/install.sh
 ```
 
 ### Ручной деплой через Helm
@@ -291,6 +315,38 @@ helm upgrade --install demo-devops-app ./helm/demo-devops-app \
   --namespace demo-prod --create-namespace \
   --values gitops/environments/prod/demo-devops-app/values.yaml \
   --set image.tag=<git-sha>
+```
+
+## Приложение
+
+Spring Boot 3.2 / Java 21, REST API с встроенной инструментацией для наблюдаемости.
+
+### Эндпоинты
+
+| Метод | Путь | Описание |
+|---|---|---|
+| GET | `/api/hello` | Основной эндпоинт — возвращает `message`, `version`, `environment` |
+| GET | `/api/info` | Метаданные приложения + версия JVM |
+| GET | `/actuator/health` | Liveness / Readiness probe для Kubernetes |
+| GET | `/actuator/prometheus` | Prometheus metrics scrape endpoint |
+
+### Метрики (Micrometer → Prometheus)
+
+- `app_requests_total` (counter) — количество запросов на `/api/hello`, тег `endpoint`
+- `http_server_requests_seconds` (histogram) — latency всех HTTP-запросов по статусу/методу/пути
+- Стандартные JVM-метрики: `jvm_memory_*`, `jvm_gc_*`, `jvm_threads_*`
+
+### Трейсинг (OpenTelemetry)
+
+Каждый запрос `/api/hello` создаёт span `hello-handler`. `traceId` автоматически попадает в MDC логов (через `micrometer-tracing-bridge-otel`), что позволяет Promtail поднять его в structured field и построить корреляцию лог → трейс в Grafana.
+
+```json
+{
+  "level": "INFO",
+  "message": "Handling /api/hello request",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "spanId": "00f067aa0ba902b7"
+}
 ```
 
 ## Локальная разработка
@@ -312,6 +368,30 @@ open http://localhost:3200   # Tempo
 open http://localhost:8200   # Vault UI (token: dev-root-token)
 ```
 
+## Backup & Disaster Recovery (Velero)
+
+Velero использует MinIO (уже в кластере) как S3-совместимый backend. Для `local-path` PV применяется file-system backup через Node Agent (restic/kopia) — CSI VolumeSnapshot с этим provisioner не поддерживается.
+
+| Расписание | Namespace-ы | Retention | Время |
+|---|---|---|---|
+| `daily-full` | demo-*, monitoring, storage | 7 дней | 02:00 UTC |
+| `daily-vault` | vault | 30 дней | 02:30 UTC |
+| `weekly-cluster` | все (cluster-scoped) | 28 дней | вс 03:00 UTC |
+
+```bash
+# Ручной бэкап
+velero backup create manual-$(date +%Y%m%d) --include-namespaces demo-prod
+
+# Список бэкапов
+velero backup get
+
+# Восстановление
+velero restore create --from-backup <backup-name>
+
+# Статус бэкапа
+velero backup describe <backup-name> --details
+```
+
 ## Ключевые архитектурные решения
 
 - **multi-source ArgoCD** — Helm chart в `demo-devops-project`, values в отдельном `gitops` репо; `ref: values` позволяет обновлять конфиги без изменения chart
@@ -321,3 +401,21 @@ open http://localhost:8200   # Vault UI (token: dev-root-token)
 - **Vault Kubernetes auth** — поды аутентифицируются через ServiceAccount токен, статических credentials нет
 - **isNaN guard в AnalysisTemplate** — защита от деления на ноль при анализе canary-пода без трафика
 - **Promtail CRI pipeline** — JSON-логи Spring Boot парсятся, `level` и `traceId` поднимаются в label/структурированные поля Loki
+- **Velero + MinIO** — MinIO выступает и как хранилище для Spark, и как Velero backup backend; Node Agent заменяет CSI snapshots для `local-path`
+- **Kyverno в конце установки** — политики в Enforce-режиме применяются к новым подам; на уже запущенные влияют только при пересоздании, что позволяет постепенно мигрировать workload-ы
+
+## Known Limitations
+
+Проект создан как учебно-эталонный. Перед использованием в реальном production необходимо учесть:
+
+| Ограничение | Описание | Что сделать |
+|---|---|---|
+| Single-node кластер | k3s на одной VM — нет HA control plane | Перейти на HA k3s (3+ server nodes) или managed Kubernetes |
+| local-path PV | Нет репликации данных между нодами | Использовать distributed storage: Longhorn, Rook/Ceph, или cloud PV |
+| Один CI-инструмент | В репо три CI-системы для демонстрации знаний | В production выбрать одну, остальные удалить |
+| Velero backup локально | Velero пишет в MinIO на той же ноде | Настроить S3-endpoint во внешнем объектном хранилище (AWS S3, cloud.ru S3) |
+| Retention логов 7 дней | Может быть недостаточно для security/compliance | Увеличить до 30-90 дней или настроить архивирование в cold storage |
+| OTel Collector — 1 реплика | Single point of failure для трейсов и метрик | Масштабировать до 2+ реплик с балансировкой |
+| Kyverno failurePolicy: Ignore | Fail-open: при падении Kyverno политики не применяются | Переключить на `Fail` после стабилизации, с PodDisruptionBudget для Kyverno |
+| Нет image signing | Trivy сканирует, но подлинность образа не гарантируется | Добавить Cosign + Kyverno policy `verify-image` |
+| Нет DR-плана | Нет инструкции по восстановлению после полной потери кластера | Документировать RTO/RPO, протестировать velero restore на чистом кластере |

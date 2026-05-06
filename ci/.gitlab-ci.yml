@@ -20,6 +20,18 @@ stages:
   - docker
   - publish
   - deploy
+  - policy-test
+
+# ─── Kyverno Policy Tests ─────────────────────────────────────────────────────
+kyverno-test:
+  stage: policy-test
+  image: ghcr.io/kyverno/kyverno-cli:v1.12.0
+  needs: []
+  script:
+    - kyverno test kyverno/tests/
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
 
 # ─── Build ────────────────────────────────────────────────────────────────────
 build:
