@@ -66,11 +66,12 @@ grafanaDatasource:
   datasource:
     name: Tempo
     type: tempo
+    uid: tempo
     url: http://tempo.monitoring.svc.cluster.local:3100
     jsonData:
       httpMethod: GET
       tracesToLogs:
-        datasourceUid: loki
+        datasourceUid: prometheus
         tags: [job, instance, pod, namespace]
         mappedTags:
           - key: service.name
@@ -84,5 +85,3 @@ grafanaDatasource:
         datasourceUid: mimir
       nodeGraph:
         enabled: true
-      lokiSearch:
-        datasourceUid: loki

@@ -45,6 +45,30 @@ grafana:
   service:
     type: NodePort
     nodePort: 30300
+  additionalDataSources:
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      url: http://tempo.monitoring.svc.cluster.local:3100
+      jsonData:
+        httpMethod: GET
+        tracesToLogs:
+          datasourceUid: prometheus
+          filterByTraceID: true
+        tracesToMetrics:
+          datasourceUid: mimir
+          tags: [job, instance]
+        serviceMap:
+          datasourceUid: mimir
+        nodeGraph:
+          enabled: true
+    - name: Mimir
+      type: prometheus
+      uid: mimir
+      url: http://mimir.monitoring.svc.cluster.local:9009/prometheus
+      jsonData:
+        httpMethod: GET
+        prometheusType: Mimir
 
 prometheus:
   service:
