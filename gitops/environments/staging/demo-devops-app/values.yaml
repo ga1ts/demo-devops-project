@@ -25,6 +25,8 @@ autoscaling:
   maxReplicas: 5
 
 ingress:
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-staging"
   hosts:
     - host: demo-app.staging.company.com
       paths:

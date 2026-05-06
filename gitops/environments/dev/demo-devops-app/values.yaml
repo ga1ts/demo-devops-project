@@ -23,6 +23,8 @@ autoscaling:
   enabled: false
 
 ingress:
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-staging"
   hosts:
     - host: demo-app.dev.company.com
       paths:

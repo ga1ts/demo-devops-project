@@ -1,0 +1,45 @@
+# cert-manager — автоматический выпуск TLS-сертификатов через Let's Encrypt
+# helm upgrade --install cert-manager jetstack/cert-manager \
+#   -n cert-manager --create-namespace \
+#   -f cert-manager/values.yaml
+
+# CRDs ставятся вместе с чартом (не нужен отдельный kubectl apply)
+installCRDs: true
+
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 128Mi
+
+webhook:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+
+cainjector:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+# ServiceMonitor для Prometheus — cert-manager экспортирует метрики
+# (certificate_expiry_seconds, acme_client_request_count, etc.)
+prometheus:
+  enabled: true
+  servicemonitor:
+    enabled: true
+    namespace: monitoring
+    labels:
+      release: kube-prom

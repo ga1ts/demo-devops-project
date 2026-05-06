@@ -58,6 +58,34 @@ spec:
             summary: "Высокая латентность demo-devops-app (P95)"
             description: "P95 latency = {{ $value | humanizeDuration }} (порог 1s)"
 
+    - name: tls.certificates
+      rules:
+        # Алерт: сертификат истекает меньше чем через 14 дней
+        - alert: CertificateExpiringSoon
+          expr: |
+            certmanager_certificate_expiration_timestamp_seconds
+            - time() < 14 * 24 * 3600
+          for: 1h
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "TLS сертификат истекает через {{ $value | humanizeDuration }}"
+            description: "Сертификат {{ $labels.name }} в namespace {{ $labels.namespace }} истекает менее чем через 14 дней. Проверить: kubectl get certificate -n {{ $labels.namespace }}"
+
+        # Алерт: сертификат не готов (cert-manager не может выпустить/обновить)
+        - alert: CertificateNotReady
+          expr: |
+            certmanager_certificate_ready_status{condition="False"} == 1
+            or certmanager_certificate_ready_status{condition="Unknown"} == 1
+          for: 10m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "TLS сертификат {{ $labels.name }} не готов"
+            description: "cert-manager не может выпустить сертификат {{ $labels.name }} в namespace {{ $labels.namespace }}. Статус: {{ $labels.condition }}. Проверить: kubectl describe certificate {{ $labels.name }} -n {{ $labels.namespace }}"
+
     - name: demo-devops-app.resources
       rules:
         # Алерт: JVM heap близок к лимиту

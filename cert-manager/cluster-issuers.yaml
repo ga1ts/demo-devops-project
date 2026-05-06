@@ -1,0 +1,39 @@
+# ClusterIssuer — используется для всего кластера, не привязан к namespace
+#
+# Два issuer-а:
+#   letsencrypt-staging — для dev/staging (без rate-limit, self-signed CA)
+#   letsencrypt-prod    — для production (браузерам доверяет, rate-limit 5 cert/week per domain)
+#
+# Применять ПОСЛЕ того как cert-manager полностью запустится:
+#   kubectl wait --for=condition=Available deploy/cert-manager -n cert-manager --timeout=60s
+#   kubectl apply -f cert-manager/cluster-issuers.yaml
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    email: admin@company.com
+    privateKeySecretRef:
+      name: letsencrypt-staging-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: nginx
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: admin@company.com
+    privateKeySecretRef:
+      name: letsencrypt-prod-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: nginx
