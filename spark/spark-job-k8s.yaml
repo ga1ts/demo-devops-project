@@ -114,11 +114,21 @@ data:
         spark = create_spark_session()
         spark.sparkContext.setLogLevel("WARN")
         since = datetime.now(tz=timezone.utc) - timedelta(hours=LOOKBACK_HOURS)
-        raw = read_raw_metrics(spark, since)
-        raw.cache()
+        try:
+            raw = read_raw_metrics(spark, since)
+            raw.cache()
+            count = raw.count()
+        except Exception as e:
+            print(f"No input data found (path may not exist yet): {e}")
+            spark.stop()
+            return
+        if count == 0:
+            print(f"No records since {since.isoformat()}, skipping aggregation.")
+            spark.stop()
+            return
         write_results(compute_red_metrics(raw), f"{AGGREGATED_OUTPUT_PATH}red/")
         write_results(compute_jvm_summary(raw), f"{AGGREGATED_OUTPUT_PATH}jvm/")
-        print(f"Processed {raw.count()} records since {since.isoformat()}")
+        print(f"Processed {count} records since {since.isoformat()}")
         spark.stop()
 
     if __name__ == "__main__":
@@ -137,8 +147,8 @@ metadata:
   namespace: spark
 rules:
   - apiGroups: [""]
-    resources: [pods, services, configmaps]
-    verbs: [create, get, watch, list, delete]
+    resources: [pods, services, configmaps, persistentvolumeclaims]
+    verbs: [create, get, watch, list, delete, deletecollection]
   - apiGroups: [""]
     resources: [pods/log]
     verbs: [get, list]
@@ -177,21 +187,34 @@ spec:
         spec:
           serviceAccountName: spark
           restartPolicy: OnFailure
+          volumes:
+            - name: spark-scripts
+              configMap:
+                name: spark-scripts
+            - name: s3-jars
+              hostPath:
+                path: /opt/spark-s3-jars
+                type: Directory
           containers:
             - name: spark-submit
-              image: apache/spark:3.5.1
+              image: apache/spark:3.5.1-python3
+              volumeMounts:
+                - name: spark-scripts
+                  mountPath: /opt/spark/work-dir
+                - name: s3-jars
+                  mountPath: /opt/spark/s3-jars
               command:
                 - /opt/spark/bin/spark-submit
                 - --master
                 - k8s://https://kubernetes.default.svc:443
                 - --deploy-mode
-                - cluster
+                - client
                 - --name
                 - metrics-aggregator
                 - --conf
                 - spark.kubernetes.namespace=spark
                 - --conf
-                - spark.kubernetes.container.image=apache/spark:3.5.1
+                - spark.kubernetes.container.image=apache/spark:3.5.1-python3
                 - --conf
                 - spark.kubernetes.authenticate.driver.serviceAccountName=spark
                 - --conf
@@ -213,11 +236,23 @@ spec:
                 - --conf
                 - spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem
                 - --conf
-                - spark.kubernetes.driver.volumes.configMap.spark-scripts.mount.path=/opt/spark/work-dir
+                - spark.driver.host=$(MY_POD_IP)
                 - --conf
-                - spark.kubernetes.driver.volumes.configMap.spark-scripts.options.configMapName=spark-scripts
-                - local:///opt/spark/work-dir/metrics_aggregator.py
+                - spark.driver.extraClassPath=/opt/spark/s3-jars/*
+                - --conf
+                - spark.executor.extraClassPath=/opt/spark/s3-jars/*
+                - --conf
+                - spark.kubernetes.executor.volumes.hostPath.s3-jars.mount.path=/opt/spark/s3-jars
+                - --conf
+                - spark.kubernetes.executor.volumes.hostPath.s3-jars.options.path=/opt/spark-s3-jars
+                - --conf
+                - spark.kubernetes.executor.volumes.hostPath.s3-jars.options.type=Directory
+                - /opt/spark/work-dir/metrics_aggregator.py
               env:
+                - name: MY_POD_IP
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: status.podIP
                 - name: S3_ENDPOINT
                   value: "http://minio.storage.svc.cluster.local:9000"
                 - name: S3_ACCESS_KEY
