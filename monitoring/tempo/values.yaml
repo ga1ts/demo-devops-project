@@ -71,7 +71,7 @@ grafanaDatasource:
     jsonData:
       httpMethod: GET
       tracesToLogs:
-        datasourceUid: prometheus
+        datasourceUid: loki
         tags: [job, instance, pod, namespace]
         mappedTags:
           - key: service.name

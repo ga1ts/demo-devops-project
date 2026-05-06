@@ -46,6 +46,20 @@ grafana:
     type: NodePort
     nodePort: 30300
   additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.monitoring.svc.cluster.local:3100
+      jsonData:
+        httpHeaderName1: X-Scope-OrgID
+        derivedFields:
+          - name: TraceID
+            matcherRegex: '"traceId"\s*:\s*"(\w+)"'
+            url: "${__value.raw}"
+            datasourceUid: tempo
+      secureJsonData:
+        httpHeaderValue1: demo
+
     - name: Tempo
       type: tempo
       uid: tempo
@@ -53,8 +67,12 @@ grafana:
       jsonData:
         httpMethod: GET
         tracesToLogs:
-          datasourceUid: prometheus
+          datasourceUid: loki
           filterByTraceID: true
+          mapTagNamesEnabled: true
+          mappedTags:
+            - key: service.name
+              value: app
         tracesToMetrics:
           datasourceUid: mimir
           tags: [job, instance]
@@ -62,6 +80,7 @@ grafana:
           datasourceUid: mimir
         nodeGraph:
           enabled: true
+
     - name: Mimir
       type: prometheus
       uid: mimir

@@ -1,0 +1,71 @@
+# Grafana Promtail — DaemonSet, collects logs from all k8s pods
+# helm upgrade --install promtail grafana/promtail -n monitoring -f monitoring/promtail/values.yaml
+
+config:
+  clients:
+    - url: http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push
+      tenant_id: demo
+
+  snippets:
+    # Applied to all pod log streams
+    pipelineStages:
+      - cri: {}
+
+      # Parse Spring Boot JSON logs (logback with JsonEncoder)
+      # Falls through silently for non-JSON lines
+      - json:
+          expressions:
+            log_level:  level
+            trace_id:   traceId
+            span_id:    spanId
+            logger:     logger
+
+      # Promote level as a label for fast filtering; traceId/spanId stay
+      # inside the log line to avoid high-cardinality label explosion
+      - labels:
+          log_level:
+
+      # Drop the raw filename label — namespace/pod/container is enough
+      - labeldrop:
+          - filename
+
+    extraRelabelConfigs:
+      # Kubernetes metadata → Loki labels
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_pod_container_name]
+        target_label: container
+      # app label from standard k8s selector label
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        target_label: app
+        regex: (.+)
+      # instance label
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_instance]
+        target_label: instance
+        regex: (.+)
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+
+serviceMonitor:
+  enabled: true
+  namespace: monitoring
+  labels:
+    release: kube-prom
+
+# RBAC to read pod/namespace metadata for relabeling
+rbac:
+  create: true
+  pspEnabled: false

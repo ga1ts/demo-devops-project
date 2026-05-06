@@ -4,9 +4,22 @@ set -euo pipefail
 NAMESPACE=monitoring
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
-echo "==> Adding Grafana Helm repo"
+echo "==> Adding Helm repos"
 helm repo add grafana https://grafana.github.io/helm-charts
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
+
+echo "==> Deploying Loki (log aggregation)"
+helm upgrade --install loki grafana/loki \
+  -n ${NAMESPACE} \
+  -f "${REPO_ROOT}/monitoring/loki/values.yaml" \
+  --wait --timeout 5m
+
+echo "==> Deploying Promtail (log collector DaemonSet)"
+helm upgrade --install promtail grafana/promtail \
+  -n ${NAMESPACE} \
+  -f "${REPO_ROOT}/monitoring/promtail/values.yaml" \
+  --wait --timeout 3m
 
 echo "==> Deploying Mimir (long-term metrics)"
 helm upgrade --install mimir grafana/mimir-distributed \
