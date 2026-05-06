@@ -143,6 +143,10 @@ pdb:
   enabled: true
   minAvailable: 1
 
+# NetworkPolicy — изоляция на уровне сети (default-deny + явные allow)
+networkPolicy:
+  enabled: true
+
 # External Secrets — подтягивает секреты из Vault через ESO
 externalSecrets:
   enabled: true
