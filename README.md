@@ -1,25 +1,31 @@
 # demo-devops-project
 
-Эталонный DevOps-проект, демонстрирующий production-ready CI/CD пайплайн, GitOps-доставку, стек наблюдаемости и управление секретами для Java Spring Boot приложения на Kubernetes.
+Эталонный DevOps-проект: production-ready CI/CD, GitOps-доставка, полный стек наблюдаемости, управление секретами и многоуровневая безопасность для Java Spring Boot приложения на Kubernetes.
 
 ## Стек технологий
 
 | Категория | Инструменты |
 |---|---|
+| Приложение | Java 21, Spring Boot 3.2, Maven |
 | Контроль версий | GitHub / GitLab |
 | Сборка и артефакты | Maven, JFrog Artifactory |
 | Качество кода | SonarQube + JaCoCo |
-| Сканирование безопасности | Trivy |
-| CI/CD | Jenkins, GitLab CI, GitHub Actions |
+| Сканирование | Trivy (образы + SBOM) |
+| CI/CD | GitLab CI, Jenkins, GitHub Actions |
 | Контейнеризация | Docker (многоэтапная сборка) |
-| Оркестрация | Kubernetes |
+| Оркестрация | Kubernetes (k3s) |
 | Упаковка | Helm |
-| GitOps | ArgoCD |
+| GitOps | ArgoCD (multi-source) |
+| Progressive delivery | Argo Rollouts (canary) |
 | Секреты | HashiCorp Vault + External Secrets Operator |
-| Метрики | Prometheus, Grafana Mimir |
-| Трейсинг | OpenTelemetry, Grafana Tempo |
+| Admission control | Kyverno |
+| TLS / Ingress | cert-manager, nginx-ingress, Let's Encrypt |
+| Сетевая изоляция | NetworkPolicy (default-deny) |
+| Метрики | Prometheus + Grafana Mimir |
+| Логи | Loki + Promtail |
+| Трейсинг | OpenTelemetry Collector + Grafana Tempo |
 | Дашборды | Grafana |
-| Большие данные | Apache Spark |
+| Большие данные | Apache Spark + MinIO |
 
 ## Архитектура
 
@@ -27,205 +33,291 @@
 Разработчик → Git Push
                   │
         ┌─────────▼──────────┐
-        │    CI Пайплайн     │  (Jenkins / GitLab CI / GitHub Actions)
-        │  1. Сборка          │
-        │  2. Unit-тесты      │
-        │  3. SonarQube       │
-        │  4. Docker Build    │
-        │  5. Trivy Scan      │
-        │  6. Push → JFrog    │
+        │    CI Пайплайн     │  GitLab CI / Jenkins / GitHub Actions
+        │  1. mvn verify     │
+        │  2. SonarQube      │
+        │  3. docker build   │
+        │  4. trivy scan     │
+        │  5. docker push    │
+        │  6. update gitops  │
         └─────────┬──────────┘
-                  │ обновление тега образа
+                  │ коммит в gitops-репо
         ┌─────────▼──────────┐
-        │   GitOps-репо      │  (gitops/environments/*/values.yaml)
-        └─────────┬──────────┘
-                  │ синхронизация
-        ┌─────────▼──────────┐
-        │      ArgoCD        │  следит за Git, деплоит в K8s
+        │      ArgoCD        │  multi-source: chart + values из разных репо
         └─────────┬──────────┘
                   │
-     ┌────────────▼────────────┐
-     │       Kubernetes        │
-     │  ┌───────────────────┐  │
-     │  │  demo-devops-app  │  │  Helm chart, 3 среды: dev/staging/prod
-     │  └────────┬──────────┘  │
-     │           │ OTLP        │
-     │  ┌────────▼──────────┐  │
-     │  │  OTel Collector   │  │
-     │  └──┬─────────────┬──┘  │
-     │     │ Трейсы       │ Метрики
-     │  ┌──▼──┐      ┌────▼──┐ │
-     │  │Tempo│      │ Mimir │ │
-     │  └──┬──┘      └────┬──┘ │
-     │     └──────┬───────┘    │
-     │        ┌───▼────┐       │
-     │        │Grafana │       │
-     │        └────────┘       │
-     │  Секреты: Vault + ESO   │
-     └─────────────────────────┘
+     ┌────────────▼────────────────────────────┐
+     │              Kubernetes (k3s)            │
+     │                                          │
+     │  ┌──────────────────────────────────┐   │
+     │  │        demo-devops-app           │   │
+     │  │  Argo Rollouts canary delivery   │   │
+     │  │  Kyverno admission policies      │   │
+     │  │  NetworkPolicy default-deny      │   │
+     │  │  TLS via cert-manager / nginx    │   │
+     │  └────────────┬─────────────────────┘   │
+     │               │ OTLP                     │
+     │  ┌────────────▼──────────────────┐       │
+     │  │       OTel Collector          │       │
+     │  └──────┬───────────┬────────────┘       │
+     │         │           │           │        │
+     │   Traces│     Metrics│     Logs │        │
+     │  ┌──────▼──┐  ┌─────▼──┐  ┌───▼────┐   │
+     │  │  Tempo  │  │  Mimir │  │  Loki  │   │
+     │  └──────┬──┘  └─────┬──┘  └───┬────┘   │
+     │         └─────────┬─┘─────────┘        │
+     │               ┌───▼────┐                │
+     │               │Grafana │                │
+     │               └────────┘                │
+     │                                          │
+     │  Секреты: Vault + ESO                    │
+     │  Spark jobs: client mode + MinIO         │
+     └──────────────────────────────────────────┘
 ```
 
 ## Структура репозитория
 
 ```
 demo-devops-project/
-├── app/                        # Spring Boot 3.2 / Java 21
-│   ├── Dockerfile              # Многоэтапная сборка (Maven → runtime)
-│   ├── pom.xml                 # Зависимости: OTEL, Prometheus, SonarQube
+├── app/                              # Spring Boot 3.2 / Java 21
+│   ├── Dockerfile                    # Многоэтапная сборка (Maven → eclipse-temurin JRE)
+│   ├── pom.xml                       # OTEL, Micrometer, SonarQube, JaCoCo
 │   └── src/
-├── ci/                         # Определения пайплайнов
-│   ├── Jenkinsfile             # Jenkins (K8s-агент)
-│   └── .gitlab-ci.yml          # GitLab CI
+├── ci/
+│   ├── .gitlab-ci.yml                # GitLab CI: build → test → scan → push → deploy
+│   └── Jenkinsfile                   # Jenkins с Kubernetes-агентом
 ├── .github/
-│   └── workflows/
-│       └── ci-cd.yml           # GitHub Actions
+│   └── workflows/ci-cd.yml           # GitHub Actions (зеркало пайплайна)
 ├── helm/
-│   └── demo-devops-app/        # Helm chart
+│   └── demo-devops-app/
 │       ├── Chart.yaml
 │       ├── values.yaml
 │       └── templates/
+│           ├── deployment.yaml       # Активен если rollout.enabled=false
+│           ├── rollout.yaml          # Argo Rollouts canary (rollout.enabled=true)
+│           ├── analysis-template.yaml # Prometheus метрики для auto-rollback
+│           ├── hpa.yaml              # HPA → Deployment или Rollout
+│           ├── external-secret.yaml  # ESO SecretStore + ExternalSecret
+│           ├── networkpolicy.yaml
+│           ├── ingress.yaml
+│           ├── configmap.yaml
+│           ├── service.yaml
+│           ├── serviceaccount.yaml
+│           └── pdb.yaml
 ├── gitops/
-│   ├── apps/                   # ArgoCD Application манифесты
-│   └── environments/           # Helm values по средам (dev/staging/prod)
+│   ├── apps/                         # ArgoCD Application манифесты
+│   │   ├── app-of-apps.yaml
+│   │   ├── demo-devops-app-dev.yaml
+│   │   ├── demo-devops-app-staging.yaml
+│   │   └── demo-devops-app-prod.yaml # multi-source: chart + $values ref
+│   └── environments/
+│       ├── dev/demo-devops-app/values.yaml
+│       ├── staging/demo-devops-app/values.yaml
+│       └── prod/demo-devops-app/values.yaml   # canary: requireManualApproval
 ├── monitoring/
-│   ├── prometheus/             # PrometheusRule + ServiceMonitor
-│   ├── grafana/                # Dashboard JSON + provisioning
-│   ├── otel-collector/         # Конфиг и K8s Deployment OTel Collector
-│   ├── tempo/                  # Helm values Grafana Tempo
-│   └── mimir/                  # Helm values Grafana Mimir
-├── vault/                      # Политики Vault + ESO
-├── spark/                      # Apache Spark job для обработки метрик
-└── docker-compose.yml          # Локальный стенд разработки
+│   ├── kube-prometheus-stack/values.yaml  # Prometheus + Grafana + AlertManager
+│   ├── mimir/values.yaml                  # Долгосрочное хранение метрик
+│   ├── loki/values.yaml                   # Агрегация логов (SingleBinary)
+│   ├── promtail/values.yaml               # Сбор логов с нод, CRI-парсинг
+│   ├── tempo/values.yaml                  # Распределённый трейсинг
+│   ├── otel-collector/
+│   │   ├── config.yaml                    # Пайплайны: metrics/traces/logs
+│   │   └── deployment.yaml
+│   ├── prometheus/
+│   │   ├── alerts.yaml                    # PrometheusRule
+│   │   └── service-monitor.yaml
+│   ├── grafana/dashboard.json
+│   └── deploy.sh                          # Установка всего стека одной командой
+├── vault/
+│   ├── setup.sh                           # Kubernetes auth + политики + роли
+│   ├── policies/demo-devops-app.hcl
+│   └── vault-production.yaml
+├── cert-manager/
+│   ├── install.sh                         # nginx-ingress + cert-manager + ClusterIssuer
+│   ├── cluster-issuers.yaml               # letsencrypt-staging + letsencrypt-prod
+│   └── values.yaml
+├── network-policies/
+│   ├── monitoring.yaml                    # 8 политик для namespace monitoring
+│   ├── spark.yaml                         # Изоляция Spark driver/executor
+│   ├── storage.yaml                       # MinIO namespace
+│   └── vault.yaml                         # Vault namespace
+├── argo-rollouts/
+│   └── values.yaml                        # Установка контроллера
+├── kyverno/
+│   ├── install.sh
+│   ├── values.yaml                        # failurePolicy: Ignore (fail-open)
+│   └── policies/
+│       ├── disallow-privileged.yaml       # Enforce: запрет privileged (кластерная)
+│       ├── disallow-latest-tag.yaml       # Enforce: запрет тега :latest
+│       ├── require-pod-security.yaml      # Enforce: runAsNonRoot, readOnly, no escalation
+│       ├── require-resource-limits.yaml   # Enforce: обязательные limits
+│       ├── require-labels.yaml            # Audit: стандартные k8s labels
+│       └── restrict-image-registry.yaml  # Enforce: только корпоративный registry
+├── spark/
+│   ├── metrics_aggregator.py
+│   ├── spark-job-k8s.yaml
+│   └── minio.yaml
+└── docker-compose.yml                     # Локальный стенд
 ```
 
 ## CI/CD Пайплайн
 
-### Схема работы
-
 ```
 git push
-  └─► Триггер CI
-        ├─ mvn clean verify         (сборка + unit-тесты + JaCoCo)
-        ├─ mvn sonar:sonar          (SonarQube quality gate)
-        ├─ docker build             (многоэтапная сборка)
-        ├─ trivy image scan         (HIGH/CRITICAL → fail)
-        ├─ docker push → Artifactory
-        └─ [только main] обновить gitops/environments/prod/values.yaml
-                              └─► ArgoCD обнаруживает изменение → деплой
+  └─► CI триггер (GitLab CI / Jenkins / GitHub Actions)
+        ├─ mvn clean verify          сборка + unit-тесты + JaCoCo coverage
+        ├─ mvn sonar:sonar           SonarQube quality gate
+        ├─ docker build              многоэтапная сборка → image.tar артефакт
+        ├─ trivy image scan          HIGH/CRITICAL → fail; отчёт в артефактах
+        ├─ docker push               загрузка того же image.tar → Artifactory
+        └─ [только main] update-gitops
+              git pull --rebase      retry-петля защита от race condition
+              sed image.tag → gitops/environments/prod/values.yaml
+              git push
+                    └─► ArgoCD обнаруживает изменение → Argo Rollouts canary
 ```
 
 ### Окружения
 
-| Среда | Синхронизация | Реплики | OTEL Sampling |
-|---|---|---|---|
-| dev | Авто | 1 | 100% |
-| staging | Авто | 2 | 50% |
-| prod | Ручная | 3 | 10% |
+| Среда | Синхронизация ArgoCD | Реплики | Canary | OTEL Sampling |
+|---|---|---|---|---|
+| dev | Авто | 1 | выключен | 100% |
+| staging | Авто | 2 | авто-rollback | 50% |
+| prod | Ручная | 3 | ручное промо | 10% |
 
-## Локальная разработка
+## Canary-доставка (Argo Rollouts)
 
-Требования: Docker Desktop, `docker compose`
+Prod использует `rollout.enabled: true`. Схема шагов:
 
-```bash
-# Запустить полный локальный стенд (приложение + мониторинг + vault)
-docker compose up -d
+```
+Новая версия
+  → 20% трафика (setWeight)
+  → пауза 5m
+  → AnalysisRun: error_rate ≤ 5%, p99_latency ≤ 500ms
+  → 50% трафика
+  → ручное подтверждение (requireManualApproval)
+  → AnalysisRun (повтор)
+  → 100% (stable)
 
-# Приложение
-open http://localhost:8080/api/hello
-open http://localhost:8080/actuator/health
-
-# Мониторинг
-open http://localhost:3000          # Grafana (admin/admin)
-open http://localhost:9090          # Prometheus
-open http://localhost:3200          # Grafana Tempo
-
-# Секреты
-open http://localhost:8200          # Vault UI (token: dev-root-token)
+Если AnalysisRun FAILED → автоматический откат на stable
 ```
 
-## Деплой в Kubernetes
+```bash
+# Промо вручную
+kubectl argo rollouts promote demo-devops-app -n demo-prod
+
+# Откат вручную
+kubectl argo rollouts abort demo-devops-app -n demo-prod
+
+# Наблюдение
+kubectl argo rollouts get rollout demo-devops-app -n demo-prod --watch
+```
+
+## Политики безопасности (Kyverno)
+
+| Политика | Режим | Область |
+|---|---|---|
+| disallow-privileged | Enforce | весь кластер (кроме kube-system) |
+| disallow-latest-tag | Enforce | demo-* namespaces |
+| require-pod-security | Enforce | runAsNonRoot, readOnly FS, no escalation, drop ALL |
+| require-resource-limits | Enforce | обязательные cpu/memory limits |
+| restrict-image-registry | Enforce | только artifactory.company.com/docker |
+| require-labels | Audit | app.kubernetes.io/name |
+
+```bash
+# Статус политик
+kubectl get clusterpolicy
+
+# Нарушения
+kubectl get policyreport -A
+```
+
+## Наблюдаемость
+
+Три сигнала доступны в едином интерфейсе Grafana с корреляцией между ними:
+
+| Сигнал | Источник | Хранилище | Retention |
+|---|---|---|---|
+| Метрики | Prometheus → OTel | Mimir | 30d |
+| Логи | Promtail → Loki | Loki (local-path PV) | 7d |
+| Трейсы | OTLP → OTel | Tempo | 24h |
+
+Grafana настроена с `derivedFields`: из лога по `traceId` — клик → Tempo. Из трейса → связанные логи в Loki.
+
+## Быстрый старт
 
 ### Предварительные требования
 
 ```bash
-# Секрет для Artifactory registry
-kubectl create secret docker-registry artifactory-registry-secret \
-  --docker-server=artifactory.company.com \
-  --docker-username=<пользователь> \
-  --docker-password=<токен> \
-  -n demo-prod
+# Kubernetes (k3s)
+curl -sfL https://get.k3s.io | sh -
 
-# Установка ArgoCD
-kubectl create namespace argocd
-kubectl apply -n argocd \
-  -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+# Helm
+curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
 
-# Bootstrap GitOps (паттерн app-of-apps)
+# ArgoCD CLI
+curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+chmod +x argocd && mv argocd /usr/local/bin/
+```
+
+### Установка инфраструктуры
+
+```bash
+# 1. TLS: nginx-ingress + cert-manager + Let's Encrypt
+bash cert-manager/install.sh
+
+# 2. Секреты: Vault + External Secrets Operator
+bash vault/setup.sh
+
+# 3. Стек наблюдаемости: Prometheus + Mimir + Loki + Tempo + Grafana
+bash monitoring/deploy.sh
+
+# 4. Kyverno (после деплоя workload-ов — Enforce-политики блокируют несоответствующие поды)
+bash kyverno/install.sh
+
+# 5. Argo Rollouts
+helm upgrade --install argo-rollouts argo-rollouts/argo-rollouts \
+  --namespace argo-rollouts --create-namespace \
+  -f argo-rollouts/values.yaml
+
+# 6. ArgoCD app-of-apps
 kubectl apply -f gitops/apps/app-of-apps.yaml
 ```
 
-### Ручной деплой через Helm (без ArgoCD)
+### Ручной деплой через Helm
 
 ```bash
 helm upgrade --install demo-devops-app ./helm/demo-devops-app \
-  --namespace demo-prod \
-  --create-namespace \
+  --namespace demo-prod --create-namespace \
   --values gitops/environments/prod/demo-devops-app/values.yaml \
   --set image.tag=<git-sha>
 ```
 
-## Настройка Vault
+## Локальная разработка
 
 ```bash
-# Первоначальная настройка кластера
-bash vault/setup.sh
+docker compose up -d
 
-# Запись секретов приложения
-vault kv put secret/demo-devops-app/config \
-  db_password="<пароль>" \
-  api_key="<ключ>"
-```
+# Эндпоинты
+open http://localhost:8080/api/hello
+open http://localhost:8080/actuator/health
 
-## Стек мониторинга
+# Мониторинг
+open http://localhost:3000   # Grafana  (admin/admin)
+open http://localhost:9090   # Prometheus
+open http://localhost:3100   # Loki
+open http://localhost:3200   # Tempo
 
-```bash
-# Установка Grafana Mimir (долгосрочное хранение метрик)
-helm upgrade --install mimir grafana/mimir-distributed \
-  -f monitoring/mimir/values.yaml \
-  --namespace monitoring --create-namespace
-
-# Установка Grafana Tempo (распределённый трейсинг)
-helm upgrade --install tempo grafana/tempo \
-  -f monitoring/tempo/values.yaml \
-  --namespace monitoring
-
-# Установка OpenTelemetry Collector
-kubectl apply -f monitoring/otel-collector/deployment.yaml
-
-# Импорт дашборда Grafana
-# monitoring/grafana/dashboard.json → Grafana → Dashboards → Import
-```
-
-## Apache Spark
-
-Директория `spark/` содержит Spark job для агрегации метрик приложения из объектного хранилища.
-
-```bash
-# Запуск Spark job в Kubernetes
-spark-submit \
-  --master k8s://https://<k8s-api>:6443 \
-  --deploy-mode cluster \
-  --name metrics-aggregator \
-  --conf spark.kubernetes.container.image=spark:3.5-scala2.12 \
-  spark/metrics_aggregator.py
+# Секреты
+open http://localhost:8200   # Vault UI (token: dev-root-token)
 ```
 
 ## Ключевые архитектурные решения
 
-- **Многоэтапный Dockerfile** — финальный образ содержит только JRE, без инструментов сборки
-- **GitOps** — Git является единственным источником истины; ArgoCD обеспечивает соответствие состояния
-- **Ручная синхронизация prod** — защита от случайных деплоев в продакшн
-- **Vault Agent Injector** — секреты никогда не попадают в логи CI и в etcd в открытом виде
-- **readOnlyRootFilesystem** — контейнер не может писать за пределами /tmp и /app/logs
-- **PodDisruptionBudget** — rolling update никогда не снимает все поды одновременно
-- **Mimir** — заменяет долгосрочное хранилище Prometheus; Prometheus становится только скрейпером
+- **multi-source ArgoCD** — Helm chart в `demo-devops-project`, values в отдельном `gitops` репо; `ref: values` позволяет обновлять конфиги без изменения chart
+- **docker save/load в CI** — образ, прошедший Trivy scan, является тем же образом, который пушится в registry (не пересобирается)
+- **Kyverno failurePolicy: Ignore** — Kyverno работает в fail-open режиме; падение admission webhook не блокирует кластер
+- **NetworkPolicy default-deny** — трафик между namespace-ами запрещён по умолчанию, разрешения явно описаны
+- **Vault Kubernetes auth** — поды аутентифицируются через ServiceAccount токен, статических credentials нет
+- **isNaN guard в AnalysisTemplate** — защита от деления на ноль при анализе canary-пода без трафика
+- **Promtail CRI pipeline** — JSON-логи Spring Boot парсятся, `level` и `traceId` поднимаются в label/структурированные поля Loki
