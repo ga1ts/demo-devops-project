@@ -1,0 +1,34 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-app-labels
+  annotations:
+    policies.kyverno.io/title: Require App Labels
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/severity: low
+    policies.kyverno.io/description: >
+      Стандартные Kubernetes label-ы необходимы для работы ServiceMonitor,
+      NetworkPolicy podSelector и ArgoCD health checks. Режим Audit —
+      нарушения логируются но не блокируются.
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: require-app-kubernetes-io-name
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchExpressions:
+                  - key: kubernetes.io/metadata.name
+                    operator: In
+                    values: [demo-app, demo-dev, demo-staging, demo-prod]
+      validate:
+        message: >
+          Pod должен иметь label 'app.kubernetes.io/name'.
+          Helm chart автоматически добавляет этот label через selectorLabels.
+        pattern:
+          metadata:
+            labels:
+              app.kubernetes.io/name: "?*"

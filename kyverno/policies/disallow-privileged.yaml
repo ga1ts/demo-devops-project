@@ -1,0 +1,44 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-privileged-containers
+  annotations:
+    policies.kyverno.io/title: Disallow Privileged Containers
+    policies.kyverno.io/category: Pod Security
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/description: >
+      Privileged контейнер имеет полный доступ к хосту — эквивалент root на ноде.
+      Применяется ко всему кластеру кроме системных namespace-ов.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-privileged
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      # Исключаем системные namespace-ы где privileged может быть обоснован
+      exclude:
+        any:
+          - resources:
+              namespaceSelector:
+                matchExpressions:
+                  - key: kubernetes.io/metadata.name
+                    operator: In
+                    values:
+                      - kube-system
+                      - kube-public
+                      - kube-node-lease
+      validate:
+        message: >
+          Контейнер '{{ element.name }}' использует privileged: true.
+          Privileged контейнеры запрещены.
+        foreach:
+          - list: "request.object.spec.[containers, initContainers, ephemeralContainers][]"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ element.securityContext.privileged }}"
+                    operator: Equals
+                    value: true

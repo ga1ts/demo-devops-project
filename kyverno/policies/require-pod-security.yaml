@@ -1,0 +1,100 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-pod-security
+  annotations:
+    policies.kyverno.io/title: Require Pod Security Context
+    policies.kyverno.io/category: Pod Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >
+      Требует hardened security context для всех контейнеров в demo-* namespace-ах:
+      runAsNonRoot, readOnlyRootFilesystem, allowPrivilegeEscalation=false.
+      Приложение уже соответствует этим требованиям — политика не пускает
+      случайно задеплоенные небезопасные образы.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    # Pod-level: runAsNonRoot
+    - name: require-run-as-non-root
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchExpressions:
+                  - key: kubernetes.io/metadata.name
+                    operator: In
+                    values: [demo-app, demo-dev, demo-staging, demo-prod]
+      validate:
+        message: "spec.securityContext.runAsNonRoot должен быть true."
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+
+    # Container-level: allowPrivilegeEscalation=false
+    - name: require-no-privilege-escalation
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchExpressions:
+                  - key: kubernetes.io/metadata.name
+                    operator: In
+                    values: [demo-app, demo-dev, demo-staging, demo-prod]
+      validate:
+        message: >
+          Контейнер '{{ element.name }}': securityContext.allowPrivilegeEscalation
+          должен быть false.
+        foreach:
+          - list: "request.object.spec.containers"
+            pattern:
+              securityContext:
+                allowPrivilegeEscalation: false
+
+    # Container-level: readOnlyRootFilesystem=true
+    - name: require-readonly-rootfs
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchExpressions:
+                  - key: kubernetes.io/metadata.name
+                    operator: In
+                    values: [demo-app, demo-dev, demo-staging, demo-prod]
+      validate:
+        message: >
+          Контейнер '{{ element.name }}': securityContext.readOnlyRootFilesystem
+          должен быть true. Используй emptyDir для /tmp и /app/logs.
+        foreach:
+          - list: "request.object.spec.containers"
+            pattern:
+              securityContext:
+                readOnlyRootFilesystem: true
+
+    # Container-level: drop ALL capabilities
+    - name: require-drop-all-capabilities
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchExpressions:
+                  - key: kubernetes.io/metadata.name
+                    operator: In
+                    values: [demo-app, demo-dev, demo-staging, demo-prod]
+      validate:
+        message: >
+          Контейнер '{{ element.name }}': securityContext.capabilities.drop
+          должен содержать ALL.
+        foreach:
+          - list: "request.object.spec.containers"
+            deny:
+              conditions:
+                all:
+                  - key: ALL
+                    operator: AnyNotIn
+                    value: "{{ element.securityContext.capabilities.drop }}"

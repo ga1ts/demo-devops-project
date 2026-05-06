@@ -1,0 +1,43 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: Disallow Latest Tag
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/description: >
+      Tag 'latest' не детерминирован — два деплоя с одним тегом могут дать
+      разные образы. CI всегда устанавливает CI_COMMIT_SHORT_SHA как тег,
+      поэтому 'latest' в demo-* namespace-ах является ошибкой.
+spec:
+  validationFailureAction: Enforce
+  background: true   # проверять существующие ресурсы тоже
+  rules:
+    - name: disallow-latest-tag
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchExpressions:
+                  - key: kubernetes.io/metadata.name
+                    operator: In
+                    values: [demo-app, demo-dev, demo-staging, demo-prod]
+      validate:
+        message: >
+          Тег 'latest' запрещён. Используй конкретный тег (SHA коммита).
+          Образ: {{ element.image }}
+        foreach:
+          - list: "request.object.spec.[containers, initContainers][]"
+            deny:
+              conditions:
+                any:
+                  # явный :latest
+                  - key: "{{ element.image }}"
+                    operator: Equals
+                    value: "*:latest"
+                  # нет тега вообще (= latest по умолчанию)
+                  - key: "{{ element.image }}"
+                    operator: NotContains
+                    value: ":"

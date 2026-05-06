@@ -1,0 +1,30 @@
+# Kyverno — admission controller для политик безопасности
+# helm upgrade --install kyverno kyverno/kyverno \
+#   -n kyverno --create-namespace \
+#   -f kyverno/values.yaml
+
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
+
+# Grafana metrics
+grafana:
+  enabled: false   # отдельный Grafana уже есть
+
+# ServiceMonitor для Prometheus
+serviceMonitor:
+  enabled: true
+  namespace: monitoring
+  labels:
+    release: kube-prom
+
+# Webhooks настроены в Fail-Open по умолчанию (failurePolicy: Ignore)
+# Чтобы Kyverno не блокировал кластер при собственном падении
+admissionController:
+  failurePolicy: Ignore
