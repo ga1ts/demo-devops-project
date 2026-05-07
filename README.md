@@ -292,6 +292,30 @@ spec:
 
 ## Быстрый старт
 
+### Подготовка репозитория
+
+```bash
+# 1. Клонировать репозиторий
+git clone https://github.com/YOUR_APP_REPO demo-devops-project
+cd demo-devops-project
+
+# 2. Заменить все YOUR_* плейсхолдеры на реальные значения.
+#    Список плейсхолдеров и их смысл:
+#
+#    YOUR_REGISTRY       — адрес Docker registry (например: registry.example.com)
+#    YOUR_APP_REPO       — URL этого репозитория (GitHub / GitLab)
+#    YOUR_GITOPS_REPO    — URL GitOps-репозитория (может совпадать с APP_REPO)
+#    YOUR_DOMAIN         — базовый домен (например: example.com)
+#    YOUR_EMAIL          — email для Let's Encrypt ACME (получает уведомления об истечении TLS)
+#    YOUR_GRAFANA_PASSWORD — пароль Grafana admin
+#    YOUR_SONAR_URL      — URL SonarQube-сервера
+#    YOUR_CI_GIT_EMAIL   — email для коммитов CI-бота в gitops-репо
+#    YOUR_WIKI_URL       — базовый URL wiki (runbook-ссылки в алертах)
+
+# 3. Проверить, что ни один плейсхолдер не остался
+bash scripts/check-config.sh
+```
+
 ### Минимальные требования к кластеру
 
 | Ресурс | Минимум | Рекомендуется |
@@ -348,10 +372,36 @@ helm upgrade --install argo-rollouts argo-rollouts/argo-rollouts \
 # 7. ArgoCD app-of-apps (деплоит приложение во все среды)
 kubectl apply -f gitops/apps/app-of-apps.yaml
 
-# 8. Kyverno — устанавливается последним, после того как все workload-ы запущены.
+# 8. NetworkPolicy — применить после запуска всех компонентов
+kubectl apply -f network-policies/
+
+# 9. Kyverno — устанавливается последним, после того как все workload-ы запущены.
 #    Enforce-режим блокирует несоответствующие поды при создании.
 #    На работающие поды политики не влияют до их пересоздания.
 bash kyverno/install.sh
+```
+
+### Проверка после установки
+
+```bash
+# Все поды запущены
+kubectl get pods -A | grep -v Running | grep -v Completed
+
+# ArgoCD: приложение синхронизировано
+kubectl get application -n argocd
+
+# Kyverno: политики активны
+kubectl get clusterpolicy
+
+# Velero: schedules созданы
+velero schedule get
+
+# Grafana доступна
+curl -s http://<NODE_IP>:30300/api/health | grep ok
+
+# Приложение отвечает
+curl http://<NODE_IP>:30808/api/hello
+curl http://<NODE_IP>:30808/actuator/health
 ```
 
 ### Ручной деплой через Helm
@@ -476,6 +526,166 @@ velero restore create restore-vault-$(date +%Y%m%d) \
 - **Promtail CRI pipeline** — JSON-логи Spring Boot парсятся, `level` и `traceId` поднимаются в label/структурированные поля Loki
 - **Velero + MinIO** — MinIO выступает и как хранилище для Spark, и как Velero backup backend; Node Agent заменяет CSI snapshots для `local-path`
 - **Kyverno в конце установки** — политики в Enforce-режиме применяются к новым подам; на уже запущенные влияют только при пересоздании, что позволяет постепенно мигрировать workload-ы
+
+## Масштабирование при высокой нагрузке
+
+Проект рассчитан на single-node k3s, но каждый компонент можно масштабировать независимо. Ниже — практические шаги для каждого уровня.
+
+### Приложение
+
+HPA уже настроен в Helm chart (`hpa.yaml`). Для увеличения диапазона:
+
+```yaml
+# gitops/environments/prod/demo-devops-app/values.yaml
+hpa:
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 60
+```
+
+При горизонтальном масштабировании убедитесь, что `PodDisruptionBudget` (`pdb.yaml`) не блокирует rolling update (по умолчанию `maxUnavailable: 1`).
+
+### Ingress Controller
+
+```bash
+helm upgrade ingress-nginx ingress-nginx/ingress-nginx \
+  --namespace ingress-nginx \
+  --set controller.replicaCount=2 \
+  --set controller.resources.requests.cpu=200m \
+  --set controller.resources.requests.memory=256Mi
+```
+
+### OTel Collector
+
+Одна реплика — SPOF для трейсов и метрик. Для HA нужна балансировка spans одного trace на один коллектор:
+
+```yaml
+# monitoring/otel-collector/deployment.yaml
+spec:
+  replicas: 2
+
+# В конфиге экспортёра трейсов добавить load_balancing exporter вместо прямого otlp:
+exporters:
+  loadbalancing:
+    protocol:
+      otlp:
+        tls:
+          insecure: true
+    resolver:
+      k8s:
+        service: otel-collector.monitoring
+```
+
+### Loki (логи)
+
+По умолчанию развёртывается в режиме `SingleBinary` (один процесс). При росте объёма логов переключиться на `SimpleScalable`:
+
+```yaml
+# monitoring/loki/values.yaml
+deploymentMode: SimpleScalable
+
+read:
+  replicas: 2
+write:
+  replicas: 2
+backend:
+  replicas: 1
+
+# Для хранения потребуется S3-совместимый backend вместо local-path PV:
+storage:
+  type: s3
+  s3:
+    endpoint: http://minio.storage.svc.cluster.local:9000
+    bucketnames: loki-chunks
+    accessKeyId: ${MINIO_ACCESS_KEY}
+    secretAccessKey: ${MINIO_SECRET_KEY}
+    s3ForcePathStyle: true
+    insecure: true
+```
+
+### Tempo (трейсы)
+
+```yaml
+# monitoring/tempo/values.yaml
+tempo:
+  replicas: 2
+  storage:
+    trace:
+      backend: s3
+      s3:
+        bucket: tempo-traces
+        endpoint: minio.storage.svc.cluster.local:9000
+        access_key: ${MINIO_ACCESS_KEY}
+        secret_key: ${MINIO_SECRET_KEY}
+        insecure: true
+```
+
+### Prometheus + Mimir (метрики)
+
+Prometheus на больших объёмах (`>1M series`) масштабируется через sharding:
+
+```yaml
+# monitoring/kube-prometheus-stack/values.yaml
+prometheus:
+  prometheusSpec:
+    shards: 2              # горизонтальный sharding scrape-задач
+    retention: 2h          # короткий retention — данные уходят в Mimir
+    remoteWrite:
+      - url: http://mimir.monitoring.svc.cluster.local:9009/api/v1/push
+```
+
+Mimir при этом берёт на себя долгосрочное хранение и отвечает на range queries из Grafana.
+
+### Vault (секреты)
+
+Vault уже настроен в Raft HA-режиме (`vault/vault-production.yaml`). Для добавления узлов:
+
+```bash
+# Добавить второй узел в Raft-кластер
+kubectl exec -n vault vault-1 -- vault operator raft join http://vault-0.vault-internal:8200
+kubectl exec -n vault vault-1 -- vault operator unseal <unseal-key>
+```
+
+Для production рекомендуется минимум 3 узла (quorum = 2).
+
+### MinIO (объектное хранилище)
+
+Single-node MinIO не допускает потери диска. Для Distributed MinIO потребуется минимум 4 узла:
+
+```bash
+# Заменить single-node deployment на Distributed MinIO через Helm
+helm upgrade --install minio minio/minio \
+  --namespace storage \
+  --set mode=distributed \
+  --set replicas=4 \
+  --set persistence.size=50Gi
+```
+
+### Spark
+
+Тюнинг ресурсов executor-ов для больших датасетов:
+
+```yaml
+# spark/spark-job-k8s.yaml
+args:
+  - "--conf"
+  - "spark.executor.instances=4"
+  - "--conf"
+  - "spark.executor.memory=2g"
+  - "--conf"
+  - "spark.executor.cores=2"
+  - "--conf"
+  - "spark.sql.shuffle.partitions=200"
+```
+
+### Ориентировочные требования по уровням нагрузки
+
+| Уровень | RPS | Реплики app | Loki | OTel | Узлов k8s |
+|---|---|---|---|---|---|
+| Demo (текущий) | < 50 | 1–3 | SingleBinary | 1 реплика | 1 |
+| Small prod | 50–500 | 3–5 | SingleBinary + S3 | 2 реплики | 3 |
+| Medium prod | 500–5000 | 5–10 | SimpleScalable | 2–3 реплики | 5+ |
+| Large prod | > 5000 | 10+ | Distributed | Gateway + collectors | 10+ |
 
 ## Known Limitations
 
