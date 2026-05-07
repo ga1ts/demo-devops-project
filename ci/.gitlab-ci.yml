@@ -1,8 +1,8 @@
 variables:
   APP_NAME:        "demo-devops-app"
-  DOCKER_REGISTRY: "artifactory.company.com/docker"
-  SONAR_URL:       "http://sonarqube.company.com"
-  GITOPS_REPO:     "git@github.com:company/gitops.git"
+  DOCKER_REGISTRY: "YOUR_REGISTRY"           # TODO: замените на ваш registry (например ghcr.io/username)
+  SONAR_URL:       "YOUR_SONAR_URL"           # TODO: замените на URL вашего SonarQube (например http://sonar.example.com)
+  GITOPS_REPO:     "YOUR_GITOPS_REPO"         # TODO: замените на SSH URL вашего gitops-репо
   IMAGE_TAG:       "${CI_COMMIT_SHORT_SHA}"
   IMAGE_FULL:      "${DOCKER_REGISTRY}/${APP_NAME}:${IMAGE_TAG}"
   MAVEN_OPTS:      "-Dmaven.repo.local=${CI_PROJECT_DIR}/.m2"
@@ -142,7 +142,7 @@ update-gitops:
   script:
     - git clone ${GITOPS_REPO} gitops
     - cd gitops
-    - git config user.email "gitlab-ci@company.com"
+    - git config user.email "YOUR_CI_GIT_EMAIL"  # TODO: замените на email для CI-коммитов
     - git config user.name  "GitLab CI"
     - |
       sed -i "s|tag:.*|tag: \"${IMAGE_TAG}\"|" \

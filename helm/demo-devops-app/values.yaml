@@ -1,7 +1,7 @@
 replicaCount: 2
 
 image:
-  repository: artifactory.company.com/docker/demo-devops-app
+  repository: YOUR_REGISTRY/demo-devops-app  # TODO: замените YOUR_REGISTRY на ваш registry
   pullPolicy: IfNotPresent
   tag: ""  # override при деплое: --set image.tag=1.2.3
 
@@ -50,14 +50,14 @@ ingress:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
     nginx.ingress.kubernetes.io/proxy-body-size: "10m"
   hosts:
-    - host: demo-app.company.com
+    - host: demo-app.YOUR_DOMAIN  # TODO: замените YOUR_DOMAIN на ваш домен
       paths:
         - path: /
           pathType: Prefix
   tls:
     - secretName: demo-app-tls
       hosts:
-        - demo-app.company.com
+        - demo-app.YOUR_DOMAIN  # TODO: замените YOUR_DOMAIN на ваш домен
 
 resources:
   requests:

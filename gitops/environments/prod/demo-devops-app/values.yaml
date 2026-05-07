@@ -27,14 +27,14 @@ autoscaling:
 
 ingress:
   hosts:
-    - host: demo-app.company.com
+    - host: demo-app.YOUR_DOMAIN
       paths:
         - path: /
           pathType: Prefix
   tls:
     - secretName: demo-app-prod-tls
       hosts:
-        - demo-app.company.com
+        - demo-app.YOUR_DOMAIN
 
 pdb:
   enabled: true

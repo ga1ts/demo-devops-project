@@ -8,7 +8,7 @@ on:
 
 env:
   APP_NAME: demo-devops-app
-  DOCKER_REGISTRY: 176.108.250.141:8082
+  DOCKER_REGISTRY: YOUR_REGISTRY  # TODO: замените на ваш registry (например ghcr.io/username)
   IMAGE_TAG: ${{ github.sha }}
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 

@@ -15,7 +15,7 @@ metadata:
 spec:
   acme:
     server: https://acme-staging-v02.api.letsencrypt.org/directory
-    email: admin@company.com
+    email: YOUR_EMAIL
     privateKeySecretRef:
       name: letsencrypt-staging-key
     solvers:
@@ -30,7 +30,7 @@ metadata:
 spec:
   acme:
     server: https://acme-v02.api.letsencrypt.org/directory
-    email: admin@company.com
+    email: YOUR_EMAIL
     privateKeySecretRef:
       name: letsencrypt-prod-key
     solvers:

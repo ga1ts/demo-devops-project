@@ -11,7 +11,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: git@github.com:company/demo-devops-project.git
+    repoURL: YOUR_APP_REPO  # TODO: замените на SSH URL вашего репо с chart-ом
     targetRevision: main
     path: gitops/apps
   destination:

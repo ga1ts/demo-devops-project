@@ -6,4 +6,4 @@ metadata:
 spec:
   containers:
     - name: app
-      image: artifactory.company.com/docker/demo-devops-app:1.0.0
+      image: YOUR_REGISTRY/docker/demo-devops-app:1.0.0

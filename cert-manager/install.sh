@@ -6,7 +6,7 @@
 #   ACME_EMAIL=you@company.com bash cert-manager/install.sh
 set -euo pipefail
 
-ACME_EMAIL="${ACME_EMAIL:-admin@company.com}"
+ACME_EMAIL="${ACME_EMAIL:-YOUR_EMAIL}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "==> Adding Helm repos"
@@ -42,7 +42,7 @@ kubectl wait --for=condition=Available deployment \
 
 # ─── ClusterIssuers ───────────────────────────────────────────────────────────
 echo "==> Applying ClusterIssuers (email: ${ACME_EMAIL})"
-sed "s/admin@company.com/${ACME_EMAIL}/g" \
+sed "s/YOUR_EMAIL/${ACME_EMAIL}/g" \
   "${REPO_ROOT}/cert-manager/cluster-issuers.yaml" | kubectl apply -f -
 
 echo "==> Verifying ClusterIssuers"

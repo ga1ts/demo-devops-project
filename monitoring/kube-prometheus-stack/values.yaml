@@ -74,7 +74,7 @@ alertmanager:
               storage: 1Gi
 
 grafana:
-  adminPassword: admin123
+  adminPassword: YOUR_GRAFANA_PASSWORD
   service:
     type: NodePort
     nodePort: 30300

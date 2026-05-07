@@ -27,7 +27,7 @@ spec:
       validate:
         message: >
           Образ '{{ element.image }}' не из доверенного реестра.
-          Разрешены только образы из: artifactory.company.com/docker
+          Разрешены только образы из: YOUR_REGISTRY  # TODO: замените на ваш registry
         foreach:
           - list: "request.object.spec.[containers, initContainers][]"
             deny:
@@ -35,4 +35,4 @@ spec:
                 all:
                   - key: "{{ element.image }}"
                     operator: NotContains
-                    value: "artifactory.company.com/docker"
+                    value: "YOUR_REGISTRY  # TODO: замените на ваш registry"

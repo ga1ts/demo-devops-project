@@ -21,7 +21,7 @@ spec:
           annotations:
             summary: "demo-devops-app недоступно"
             description: "Нет ни одного живого пода demo-devops-app уже {{ $value }} минут"
-            runbook: "https://wiki.company.com/runbooks/demo-devops-app"
+            runbook: "https://YOUR_WIKI_URL/runbooks/demo-devops-app"
 
         # Алерт: высокий error rate (5xx)
         - alert: DemoAppHighErrorRate

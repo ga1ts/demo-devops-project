@@ -28,14 +28,14 @@ ingress:
   annotations:
     cert-manager.io/cluster-issuer: "letsencrypt-staging"
   hosts:
-    - host: demo-app.staging.company.com
+    - host: demo-app.staging.YOUR_DOMAIN
       paths:
         - path: /
           pathType: Prefix
   tls:
     - secretName: demo-app-staging-tls
       hosts:
-        - demo-app.staging.company.com
+        - demo-app.staging.YOUR_DOMAIN
 
 pdb:
   enabled: true
