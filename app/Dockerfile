@@ -13,14 +13,14 @@ COPY src ./src
 RUN mvn package -DskipTests -q
 
 # ─── Stage 2: Extract layers (Spring Boot Layertools) ─────────────────────────
-FROM eclipse-temurin:21-jre AS extractor
+FROM eclipse-temurin:25-jre AS extractor
 
 WORKDIR /build
 COPY --from=builder /build/target/*.jar app.jar
 RUN java -Djarmode=layertools -jar app.jar extract
 
 # ─── Stage 3: Runtime ─────────────────────────────────────────────────────────
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 
 # Создаём непривилегированного пользователя
 RUN groupadd --system appgroup && useradd --system --gid appgroup appuser
