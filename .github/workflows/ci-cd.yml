@@ -103,7 +103,7 @@ jobs:
               insecure = true
 
       - name: Build Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: app
           push: false
@@ -131,7 +131,7 @@ jobs:
 
       - name: Push to Nexus
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/')
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: app
           push: true
